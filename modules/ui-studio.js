@@ -372,8 +372,10 @@ function injectTopbarButtons() {
     `<circle cx="12" cy="12" r="8.5"/><circle cx="9.5" cy="9.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="9.5" r="1.2" fill="currentColor"/><circle cx="10" cy="14.5" r="1.2" fill="currentColor"/>`));
   frag.appendChild(makeBtn("gallery-studio-btn", "角色", "角色图鉴与软体互动",
     `<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 19.5c1-3.8 3.6-5.5 6.5-5.5s5.5 1.7 6.5 5.5"/>`));
-  frag.appendChild(makeBtn("audio-studio-btn", "音乐", "开启/关闭圣诞八音盒与音效（默认关闭）",
+  frag.appendChild(makeBtn("audio-studio-btn", "音乐", "开启/关闭星穹八音盒与圣诞音乐（默认关闭）",
     `<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>`));
+  frag.appendChild(makeBtn("track-studio-btn", "切歌", "切换圣诞音乐曲目（冬夜星穹 / 铃儿响叮当 / 平安夜 / 祝你圣诞快乐）",
+    `<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>`));
   frag.appendChild(makeBtn("share-studio-btn", "分享", "分享链接 · 保存贺卡 · JSON 存档",
     `<path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M12 3v12M8 7l4-4 4 4"/>`));
   frag.appendChild(sep());
@@ -672,12 +674,23 @@ function bindEvents() {
   document.getElementById("pb-edit-btn")?.addEventListener("click", () => { syncShareForm(); toggleDrawer("share-modal"); });
 
   const audioBtn = document.getElementById("audio-studio-btn");
+  const trackBtn = document.getElementById("track-studio-btn");
   audioBtn?.addEventListener("click", () => {
     const on = audioEngine.toggleAudio();
-    bus.emit("ui:toast", { msg: on ? "圣诞八音盒与拟音已开启 ✦" : "音乐与音效已关闭", dur: 2000 });
+    const t = audioEngine.currentTrack;
+    bus.emit("ui:toast", { msg: on ? `🎵 正在播放：${t.name} ✦` : "音乐与音效已关闭", dur: 2400 });
   });
-  audioEngine.onChange(({ enabled }) => {
+  trackBtn?.addEventListener("click", () => {
+    const t = audioEngine.nextTrack();
+    bus.emit("ui:toast", { msg: `🎵 已切换曲目：${t.name} ✦`, dur: 2400 });
+  });
+  audioEngine.onChange(({ enabled, track }) => {
     audioBtn?.classList.toggle("is-active", enabled);
+    if (trackBtn && track) {
+      const span = trackBtn.querySelector("span");
+      if (span) span.textContent = enabled ? track.shortName : "切歌";
+      trackBtn.classList.toggle("is-active", enabled);
+    }
   });
 
   document.querySelectorAll("[data-close]").forEach((b) => {

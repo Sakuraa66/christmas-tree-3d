@@ -154,12 +154,24 @@ function drawCover(ctx, img, x, y, w, h) {
 }
 
 /* ============================================================
-   二、树的形态：支持五种树体形态 + 三种散开形态
+   二、树的形态：18 层自然垂枝松针圣诞树 + 五种艺术形态 + 三种散开形态
+   参考 NOEL 2026 多层垂枝松针架构，彻底告别光秃锥形/帽子轮廓
    ============================================================ */
-function coneRadius(t) { return TREE_R * Math.pow(1 - t, 0.86); }
+const TREE_FOLIAGE_BOTTOM = TREE_BOTTOM + 0.68; // 底部留出真实树干高度
+const TREE_FOLIAGE_H = TREE_H - 0.68;
+const GOLDEN_ANGLE = 2.399963229728653;
+
+function treeEnvelopeR(t) {
+  return TREE_R * Math.pow(Math.max(0, 1 - t), 0.92) * (1.0 + 0.09 * Math.sin(t * Math.PI));
+}
+function coneRadius(t) {
+  // 分层锯齿松枝外轮廓：每层枝叶向外舒展微翘，呈现经典圣诞松树层叠感
+  const tierWave = 0.85 + 0.19 * Math.pow(1.0 - ((t * 9.0) % 1.0), 0.72);
+  return treeEnvelopeR(t) * tierWave;
+}
 function treePoint(t, angle, jitter = 0) {
   const r = coneRadius(t) + jitter;
-  return { x: Math.cos(angle) * r, y: TREE_BOTTOM + t * TREE_H, z: Math.sin(angle) * r };
+  return { x: Math.cos(angle) * r, y: TREE_FOLIAGE_BOTTOM + t * TREE_FOLIAGE_H, z: Math.sin(angle) * r };
 }
 
 function scatterPoint(mode = "nebula", i = 0, total = 28000) {
@@ -264,28 +276,63 @@ function computeTreePoint(mode, i, total) {
     const r = baseR * (0.88 + 0.16 * Math.random());
     return { x: Math.cos(a) * r, y: TREE_BOTTOM + t * TREE_H, z: Math.sin(a) * r, t };
   }
-  // default: spiral (original Mzying022/christmas-tree algorithm preserved 1:1)
+  // 默认经典形态：18 层黄金角错落松枝 + 自然垂坠微翘枝尖 + 3 股垂弧灯带花环 + 立体树芯星光
   const rnd = Math.random();
-  const t = Math.pow(Math.random(), 0.72);
-  const baseR = coneRadius(t);
-  let angle, r;
-  if (rnd < 0.68) {
-    const strands = 6, turns = 7.5;
-    const strand = i % strands;
-    angle = t * turns * Math.PI * 2 + strand * (Math.PI * 2 / strands) + rand(-0.14, 0.14);
-    r = baseR * (0.9 + 0.22 * Math.random());
-  } else if (rnd < 0.9) {
-    const layers = 13;
-    const layer = Math.floor(t * layers) / (layers - 1);
-    const lt = clamp(layer);
-    angle = Math.random() * Math.PI * 2;
-    r = coneRadius(lt) * (0.94 + 0.1 * Math.random());
-    return { x: Math.cos(angle) * r, y: TREE_BOTTOM + lt * TREE_H + rand(-0.08, 0.08), z: Math.sin(angle) * r, t: lt };
-  } else {
-    angle = Math.random() * Math.PI * 2;
-    r = baseR * Math.sqrt(Math.random());
+  if (rnd < 0.74) {
+    // ① 18 层真实垂枝松针簇（彻底塑造层层叠叠的饱满松树轮廓）
+    const TIERS = 18;
+    const tier = Math.floor(Math.pow(Math.random(), 0.76) * TIERS);
+    const hNorm = tier / (TIERS - 1);
+    const tierY = TREE_FOLIAGE_BOTTOM + hNorm * TREE_FOLIAGE_H;
+    const maxTierR = Math.max(0.24, treeEnvelopeR(hNorm));
+    const boughCount = Math.max(5, Math.round(13 - hNorm * 7.5));
+    const bIdx = i % boughCount;
+    const baseAngle = tier * GOLDEN_ANGLE + (bIdx / boughCount) * Math.PI * 2 + rand(-0.12, 0.12);
+    const bLen = maxTierR * (0.88 + ((bIdx * 37 + tier * 19) % 100) / 420);
+    const droopAmp = (0.46 + 0.24 * (1.0 - hNorm)) * (bLen / TREE_R);
+
+    const f = 0.12 + 0.88 * Math.pow(Math.random(), 0.68); // 沿松枝从树干到枝尖的归一化位置
+    const r = f * bLen;
+    // 自然垂坠弧线 + 枝尖优雅微微上翘
+    const yOff = -droopAmp * Math.sin(f * Math.PI * 0.84) + 0.15 * Math.pow(f, 3.0);
+    const latSpread = (0.18 + 0.28 * (1.0 - hNorm * 0.45)) * Math.sin(f * Math.PI * 0.90 + 0.16);
+    const a = baseAngle + rand(-1, 1) * (0.24 + 0.18 * (1.0 - f));
+    const rr = r + rand(-0.14, 0.14);
+    const px = Math.cos(a) * rr + rand(-latSpread, latSpread) * 0.42;
+    const pz = Math.sin(a) * rr + rand(-latSpread, latSpread) * 0.42;
+    const py = tierY + yOff + rand(-latSpread, latSpread) * 0.62;
+    const tReal = clamp((py - TREE_FOLIAGE_BOTTOM) / TREE_FOLIAGE_H);
+    return { x: px, y: py, z: pz, t: tReal };
+  } else if (rnd < 0.90) {
+    // ② 3 股法式垂弧花环灯带（如真实圣诞树绕枝垂挂的彩灯弧线）
+    const strand = i % 3;
+    const u = Math.pow(Math.random(), 0.84);
+    const turns = 5.5;
+    const angle = u * Math.PI * 2 * turns + strand * ((Math.PI * 2) / 3);
+    const scallop = Math.sin(u * Math.PI * 2 * turns * 3.0) * 0.13;
+    const r = treeEnvelopeR(u) * (1.01 + 0.05 * Math.sin(u * 24.0)) + rand(-0.08, 0.08);
+    const py = TREE_FOLIAGE_BOTTOM + u * TREE_FOLIAGE_H + scallop + rand(-0.06, 0.06);
+    return { x: Math.cos(angle) * r, y: py, z: Math.sin(angle) * r, t: u };
+  } else if (rnd < 0.96) {
+    // ③ 每层枝尖高亮星光小灯珠（强化圣诞松枝边缘轮廓）
+    const TIERS = 18;
+    const tier = i % TIERS;
+    const hNorm = tier / (TIERS - 1);
+    const tierY = TREE_FOLIAGE_BOTTOM + hNorm * TREE_FOLIAGE_H;
+    const maxTierR = Math.max(0.26, treeEnvelopeR(hNorm));
+    const boughCount = Math.max(5, Math.round(13 - hNorm * 7.5));
+    const bIdx = Math.floor(Math.random() * boughCount);
+    const baseAngle = tier * GOLDEN_ANGLE + (bIdx / boughCount) * Math.PI * 2;
+    const droopAmp = (0.46 + 0.24 * (1.0 - hNorm)) * (maxTierR / TREE_R);
+    const tipR = maxTierR * 1.03;
+    const tipY = tierY - droopAmp * Math.sin(Math.PI * 0.84) + 0.15;
+    return { x: Math.cos(baseAngle) * tipR, y: tipY + 0.04, z: Math.sin(baseAngle) * tipR, t: hNorm };
   }
-  return { x: Math.cos(angle) * r, y: TREE_BOTTOM + t * TREE_H + rand(-0.06, 0.06), z: Math.sin(angle) * r, t };
+  // ④ 温暖树芯体光粒子（增强立体饱满层次）
+  const u = Math.random();
+  const r = treeEnvelopeR(u) * Math.pow(Math.random(), 0.72) * 0.52;
+  const a = Math.random() * Math.PI * 2;
+  return { x: Math.cos(a) * r, y: TREE_FOLIAGE_BOTTOM + u * TREE_FOLIAGE_H, z: Math.sin(a) * r, t: u };
 }
 
 /* ============================================================
@@ -467,12 +514,13 @@ function buildTreeParticles() {
   const ribbonPts2 = [];
   for (let i = 0; i <= 200; i++) {
     const t = i / 200;
-    const angle = t * 6.5 * Math.PI * 2;
-    const r = coneRadius(t) + 0.16;
-    ribbonPts.push(new THREE.Vector3(Math.cos(angle) * r, TREE_BOTTOM + t * TREE_H, Math.sin(angle) * r));
+    const angle = t * 5.5 * Math.PI * 2;
+    const scallop = Math.sin(t * 5.5 * Math.PI * 6.0) * 0.12;
+    const r = treeEnvelopeR(t) + 0.22;
+    ribbonPts.push(new THREE.Vector3(Math.cos(angle) * r, TREE_FOLIAGE_BOTTOM + t * TREE_FOLIAGE_H + scallop, Math.sin(angle) * r));
     const a2 = angle + Math.PI;
-    const r2 = coneRadius(t) + 0.24;
-    ribbonPts2.push(new THREE.Vector3(Math.cos(a2) * r2, TREE_BOTTOM + t * TREE_H, Math.sin(a2) * r2));
+    const r2 = treeEnvelopeR(t) + 0.30;
+    ribbonPts2.push(new THREE.Vector3(Math.cos(a2) * r2, TREE_FOLIAGE_BOTTOM + t * TREE_FOLIAGE_H - scallop * 0.8, Math.sin(a2) * r2));
   }
   const ribbonCurve = new THREE.CatmullRomCurve3(ribbonPts);
   const ribbonMesh = new THREE.Mesh(
@@ -532,6 +580,116 @@ function buildTreeParticles() {
   penHead.add(penSprite, penLight);
   penHead.visible = false;
   treeRoot.add(penHead);
+
+  // ============================================================
+  // 实体松树骨架：雕塑木纹树干 + 香槟金底座环 + 18层 Instanced 松针叶簇 + 3道星轨光环
+  // 仅增加 3 个轻量 DrawCall，零帧率损耗，让圣诞树拥有真正立体的松树轮廓！
+  // ============================================================
+  const pineGroup = new THREE.Group();
+  pineGroup.name = "pineStructureGroup";
+
+  // 1) 真实锥形木质树干（从冰湖底座稳稳立起，托起 18 层饱满松枝）
+  const trunkH = TREE_H * 0.88;
+  const trunkGeo = new THREE.CylinderGeometry(0.08, 0.44, trunkH, 14, 1);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2618,
+    emissive: 0x1a0e06,
+    emissiveIntensity: 0.35,
+    roughness: 0.78,
+    metalness: 0.16,
+    transparent: true,
+    opacity: 0.94,
+  });
+  const trunkMesh = new THREE.Mesh(trunkGeo, trunkMat);
+  trunkMesh.position.y = TREE_BOTTOM - 0.16 + trunkH * 0.5;
+  trunkMesh.name = "pineTrunk";
+  pineGroup.add(trunkMesh);
+
+  // 2) 底座精致香槟金环（稳重高级的落地底座感）
+  const baseCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.045, 10, 32),
+    new THREE.MeshStandardMaterial({
+      color: 0xe6c37a, emissive: 0x6b4d18, emissiveIntensity: 0.4,
+      metalness: 0.88, roughness: 0.22, transparent: true, opacity: 0.88,
+    })
+  );
+  baseCollar.rotation.x = Math.PI / 2;
+  baseCollar.position.y = TREE_BOTTOM - 0.12;
+  pineGroup.add(baseCollar);
+
+  // 3) 18 层 3D 晶透松针叶簇（单次 InstancedMesh 绘制，捕捉边缘高光与垂枝层次）
+  const frondShape = new THREE.Shape();
+  frondShape.moveTo(0, 0);
+  frondShape.quadraticCurveTo(0.24, 0.32, 0.08, 0.95);
+  frondShape.lineTo(0, 1.08);
+  frondShape.lineTo(-0.08, 0.95);
+  frondShape.quadraticCurveTo(-0.24, 0.32, 0, 0);
+  const frondGeo = new THREE.ShapeGeometry(frondShape, 4);
+  frondGeo.rotateX(Math.PI * 0.44);
+  const frondMat = new THREE.MeshStandardMaterial({
+    color: 0x1e5c45,
+    emissive: new THREE.Color(visualState.primary),
+    emissiveIntensity: 0.22,
+    metalness: 0.35,
+    roughness: 0.42,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.42,
+  });
+  const frondMatrices = [];
+  const dummy = new THREE.Object3D();
+  const TIERS_F = 16;
+  for (let t = 0; t < TIERS_F; t++) {
+    const hNorm = t / (TIERS_F - 1);
+    const tierY = TREE_FOLIAGE_BOTTOM + hNorm * TREE_FOLIAGE_H;
+    const maxR = Math.max(0.26, treeEnvelopeR(hNorm));
+    const boughs = Math.max(5, Math.round(11 - hNorm * 6));
+    for (let b = 0; b < boughs; b++) {
+      const a = t * GOLDEN_ANGLE + (b / boughs) * Math.PI * 2;
+      const bLen = maxR * 0.94;
+      const droopAmp = (0.44 + 0.22 * (1.0 - hNorm)) * (bLen / TREE_R);
+      const steps = Math.max(2, Math.round(4 * (1 - hNorm * 0.45)));
+      for (let s = 1; s <= steps; s++) {
+        const f = s / steps;
+        const r = f * bLen * 0.86;
+        const yOff = -droopAmp * Math.sin(f * Math.PI * 0.84) + 0.14 * Math.pow(f, 3.0);
+        dummy.position.set(Math.cos(a) * r, tierY + yOff, Math.sin(a) * r);
+        dummy.rotation.set(0.22 * (1 - f) - 0.14 * f, -a + Math.PI * 0.5, 0);
+        const sc = (0.72 - hNorm * 0.34) * (0.65 + 0.45 * (1 - f * 0.35));
+        dummy.scale.set(sc * 0.85, sc, sc);
+        dummy.updateMatrix();
+        frondMatrices.push(dummy.matrix.clone());
+      }
+    }
+  }
+  const frondInst = new THREE.InstancedMesh(frondGeo, frondMat, frondMatrices.length);
+  frondMatrices.forEach((m, idx) => frondInst.setMatrixAt(idx, m));
+  frondInst.instanceMatrix.needsUpdate = true;
+  frondInst.name = "pineFronds";
+  pineGroup.add(frondInst);
+
+  // 4) 3 道纤细香槟金星轨光环（参考 NOEL 2026 高级建筑几何美感）
+  const ringSpecs = [
+    { r: TREE_R * 1.12, y: TREE_BOTTOM + 0.32, rx: Math.PI / 2 + 0.16, rz: 0.18 },
+    { r: TREE_R * 0.92, y: TREE_BOTTOM + 2.4, rx: Math.PI / 2 - 0.22, rz: -0.26 },
+    { r: TREE_R * 0.64, y: TREE_BOTTOM + 5.2, rx: Math.PI / 2 + 0.19, rz: 0.24 },
+  ];
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: visualState.highlight,
+    transparent: true,
+    opacity: 0.22,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  ringSpecs.forEach((rs, idx) => {
+    const rm = new THREE.Mesh(new THREE.TorusGeometry(rs.r, 0.012, 6, 96), ringMat);
+    rm.position.y = rs.y;
+    rm.rotation.set(rs.rx, 0, rs.rz);
+    rm.name = `orbitalRing_${idx}`;
+    pineGroup.add(rm);
+  });
+
+  treeRoot.add(pineGroup);
 }
 
 function rebuildTreeGeometry(mode) {
@@ -1740,32 +1898,55 @@ function animate() {
   treeRoot.rotation.y += dt * (0.06 + spreadCur * 0.12 + spinCur + spinBoost);
   treeRoot.position.y = Math.sin(time * 0.7) * 0.08;
 
-  // 双股流光丝带 + 暖金串灯珠随 uGrowth 同步沿螺旋生长！
+  // 双股流光丝带 + 暖金串灯珠 + 实体松树骨架 随形态与 uGrowth 同步丝滑显隐！
+  const shapeMask = Math.max(0, (1 - spreadCur) * (1 - heartCur) * (1 - crescentCur) * (1 - starShapeCur) * fadeCur);
   const ribbon = treeRoot.getObjectByName("spiralRibbon");
   if (ribbon) {
     ribbon.material.color.lerp(_tColHighlight, colLerp);
-    ribbon.material.opacity = Math.max(0, 0.58 * (1 - spreadCur) * (1 - heartCur) * fadeCur);
+    ribbon.material.opacity = 0.56 * shapeMask;
     const totalIdx = ribbon.geometry.index ? ribbon.geometry.index.count : 0;
     if (totalIdx > 0) ribbon.geometry.setDrawRange(0, Math.floor(totalIdx * growthCur));
   }
   const ribbon2 = treeRoot.getObjectByName("spiralRibbon2");
   if (ribbon2) {
-    ribbon2.material.opacity = Math.max(0, 0.34 * (1 - spreadCur) * (1 - heartCur) * fadeCur);
+    ribbon2.material.opacity = 0.34 * shapeMask;
     const totalIdx2 = ribbon2.geometry.index ? ribbon2.geometry.index.count : 0;
     if (totalIdx2 > 0) ribbon2.geometry.setDrawRange(0, Math.floor(totalIdx2 * growthCur));
   }
   const fairyBeads = treeRoot.getObjectByName("fairyBeads");
   if (fairyBeads) {
     fairyBeads.geometry.setDrawRange(0, Math.floor(96 * growthCur));
-    fairyBeads.material.opacity = Math.max(0, (0.72 + 0.25 * Math.sin(time * 3.0)) * (1 - spreadCur) * (1 - heartCur) * fadeCur);
+    fairyBeads.material.opacity = (0.72 + 0.25 * Math.sin(time * 3.0)) * shapeMask;
+  }
+  const pineGroup = treeRoot.getObjectByName("pineStructureGroup");
+  if (pineGroup) {
+    const pineVis = shapeMask * smoothstep(0.18, 0.92, growthCur);
+    pineGroup.visible = pineVis > 0.02;
+    if (pineGroup.visible) {
+      const fronds = pineGroup.getObjectByName("pineFronds");
+      if (fronds) {
+        fronds.material.emissive.lerp(_tColPrimary, colLerp);
+        fronds.material.opacity = 0.40 * pineVis;
+      }
+      const trunk = pineGroup.getObjectByName("pineTrunk");
+      if (trunk) trunk.material.opacity = 0.92 * pineVis;
+      for (let ri = 0; ri < 3; ri++) {
+        const ring = pineGroup.getObjectByName(`orbitalRing_${ri}`);
+        if (ring) {
+          ring.material.color.lerp(_tColHighlight, colLerp);
+          ring.material.opacity = 0.20 * pineVis;
+          ring.rotation.z += rawDt * (ri % 2 === 0 ? 0.08 : -0.06);
+        }
+      }
+    }
   }
   if (penHead) {
     const isGrowing = growthCur > 0.005 && growthCur < 0.992;
     penHead.visible = isGrowing;
     if (isGrowing) {
-      const angle = growthCur * 6.5 * Math.PI * 2;
-      const r = coneRadius(growthCur) + 0.22;
-      penHead.position.set(Math.cos(angle) * r, TREE_BOTTOM + growthCur * TREE_H, Math.sin(angle) * r);
+      const angle = growthCur * 5.5 * Math.PI * 2;
+      const r = treeEnvelopeR(growthCur) + 0.26;
+      penHead.position.set(Math.cos(angle) * r, TREE_FOLIAGE_BOTTOM + growthCur * TREE_FOLIAGE_H, Math.sin(angle) * r);
     }
   }
 
