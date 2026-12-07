@@ -2028,25 +2028,29 @@ function animate() {
   treeRoot.rotation.y += dt * (0.06 + spreadCur * 0.12 + spinCur + spinBoost);
   treeRoot.position.y = Math.sin(time * 0.7) * 0.08;
 
-  // 双股流光丝带 + 暖金串灯珠 + 实体松树骨架 随形态与 uGrowth 同步丝滑显隐！
+  // 双股流光丝带 + 暖金串灯珠 + 实体松树骨架：开场入场与演示动画时均从树底缓慢向上生长显现！
   const shapeMask = Math.max(0, (1 - spreadCur) * (1 - heartCur) * (1 - crescentCur) * (1 - starShapeCur) * fadeCur);
+  const entranceLineProg = smoothstep(0.18, 0.96, assembleCur);
+  const ribbonProg = Math.min(growthCur, entranceLineProg);
+  const ribbonFade = smoothstep(0.0, 0.12, ribbonProg);
+
   const ribbon = treeRoot.getObjectByName("spiralRibbon");
   if (ribbon) {
     ribbon.material.color.lerp(_tColHighlight, colLerp);
-    ribbon.material.opacity = 0.56 * shapeMask;
+    ribbon.material.opacity = 0.56 * shapeMask * ribbonFade;
     const totalIdx = ribbon.geometry.index ? ribbon.geometry.index.count : 0;
-    if (totalIdx > 0) ribbon.geometry.setDrawRange(0, Math.floor(totalIdx * growthCur));
+    if (totalIdx > 0) ribbon.geometry.setDrawRange(0, Math.floor(totalIdx * ribbonProg));
   }
   const ribbon2 = treeRoot.getObjectByName("spiralRibbon2");
   if (ribbon2) {
-    ribbon2.material.opacity = 0.34 * shapeMask;
+    ribbon2.material.opacity = 0.34 * shapeMask * ribbonFade;
     const totalIdx2 = ribbon2.geometry.index ? ribbon2.geometry.index.count : 0;
-    if (totalIdx2 > 0) ribbon2.geometry.setDrawRange(0, Math.floor(totalIdx2 * growthCur));
+    if (totalIdx2 > 0) ribbon2.geometry.setDrawRange(0, Math.floor(totalIdx2 * ribbonProg));
   }
   const fairyBeads = treeRoot.getObjectByName("fairyBeads");
   if (fairyBeads) {
-    fairyBeads.geometry.setDrawRange(0, Math.floor(96 * growthCur));
-    fairyBeads.material.opacity = (0.72 + 0.25 * Math.sin(time * 3.0)) * shapeMask;
+    fairyBeads.geometry.setDrawRange(0, Math.floor(96 * ribbonProg));
+    fairyBeads.material.opacity = (0.72 + 0.25 * Math.sin(time * 3.0)) * shapeMask * ribbonFade;
   }
   const pineGroup = treeRoot.getObjectByName("pineStructureGroup");
   if (pineGroup) {
@@ -2071,12 +2075,12 @@ function animate() {
     }
   }
   if (penHead) {
-    const isGrowing = growthCur > 0.005 && growthCur < 0.992;
+    const isGrowing = ribbonProg > 0.008 && ribbonProg < 0.992;
     penHead.visible = isGrowing;
     if (isGrowing) {
-      const angle = growthCur * 5.5 * Math.PI * 2;
-      const r = treeEnvelopeR(growthCur) + 0.26;
-      penHead.position.set(Math.cos(angle) * r, TREE_FOLIAGE_BOTTOM + growthCur * TREE_FOLIAGE_H, Math.sin(angle) * r);
+      const angle = ribbonProg * 5.5 * Math.PI * 2;
+      const r = treeEnvelopeR(ribbonProg) + 0.26;
+      penHead.position.set(Math.cos(angle) * r, TREE_FOLIAGE_BOTTOM + ribbonProg * TREE_FOLIAGE_H, Math.sin(angle) * r);
     }
   }
 
@@ -2125,9 +2129,9 @@ function animate() {
     controls.target.set(0, 0.2, 0);
   }
 
-  // 开场 360° 星尘漩涡汇聚诞生入场动画（~3.8 秒丝滑汇聚锁入圣诞树！）
+  // 开场 360° 星尘漩涡汇聚 + 螺旋丝带从底部缓慢攀升入场动画（~5.2 秒从容优雅！）
   if (assembleCur < 1) {
-    assembleCur = Math.min(1, assembleCur + rawDt / 3.8);
+    assembleCur = Math.min(1, assembleCur + rawDt / 5.2);
     if (assembleCur >= 0.94 && !assembleFinishedFired) {
       assembleFinishedFired = true;
       triggerStarBurst(new THREE.Vector3(0, TREE_BOTTOM + TREE_H + 0.5, 0));
