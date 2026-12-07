@@ -28,7 +28,25 @@ export const gesture = {
   ok: false,            // 是否识别到 OK 手势
   okPulse: 0,           // 每次新触发 OK 递增，供文案层做一次性出场动画
   wishActive: false,    // 文案正在展示（含手势收回后的展示期），粒子据此保持隐去
-  mode: "idle",         // idle | fist | open | pinch | point | spin | ok
+  // 双手比心：28000 粒子幻化为立体玫瑰金大爱心
+  heart: false,
+  heartPulse: 0,
+  // 单手比 C：在圣诞树上新生成多彩立体小月牙
+  cShape: false,
+  cShapePulse: 0,
+  // 双手比三角形：在圣诞树上新生成多彩立体五角星
+  starShape: false,
+  starShapePulse: 0,
+  // 双手合掌撞击：触发星光烟花撞击波 + 全员多米诺大弹跳
+  clap: false,
+  clapPulse: 0,
+  // 竖大拇指点赞：一键切换主题配色
+  thumbUp: false,
+  thumbUpPulse: 0,
+  // 摇滚手势（食指+小指）：引爆树下礼盒，喷发彩带与彩蛋
+  rock: false,
+  rockPulse: 0,
+  mode: "idle",         // idle | fist | open | point | spin | ok | heart | starShape | clap | thumbUp | rock
   // 机器学习手势识别（gesture-learn.js 每帧写入）
   mlLabel: "",          // 当前识别出的类别 key
   mlConfidence: 0,      // 置信度 0..1

@@ -1,0 +1,23 @@
+{
+  "id": "mochadandan",
+  "name": "抹茶旦旦",
+  "enName": "Mochadandan",
+  "species": "抹茶绿圆滚滚小鳄鱼",
+  "authorOrRightsHolder": "兜里有羊（灵空创意 / 微博原创表情包作者）",
+  "referenceImageSources": [
+    "作者「兜里有羊」公开表情包与角色设定资料",
+    "核心辨识特征：清新抹茶绿色圆滚滚小鳄鱼身材、浅奶白肚皮条纹、大眼睛与搞怪呆萌表情、可爱小背棘与短尾"
+  ],
+  "videoSources": [
+    "微信/抖音抹茶旦旦动态表情参考（摇晃、跳舞、蹦跳、开心互动）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created based on verified visual traits",
+  "license": "Copyright © 兜里有羊 — Fan / Educational Demo Only; Pending Rights Review",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "Procedural Three.js animations (idle, blink, wobble, dance, jump, happy, sleep, christmas)",
+  "status": "pending_copyright_review"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "chiikawa",
+  "name": "吉伊卡哇",
+  "enName": "Chiikawa",
+  "species": "二头身白色圆滚滚小精灵（ちいかわ）",
+  "authorOrRightsHolder": "ナガノ (Nagano) / Spiralcute",
+  "referenceImageSources": [
+    "https://nagano-market.jp/ (Official Nagano Market)",
+    "https://en.wikipedia.org/wiki/Chiikawa",
+    "官方设定资料：二头身、白色圆润身躯、一对小圆耳、小巧黑豆眼、腮红、小巧W型嘴、短手短脚与小圆尾"
+  ],
+  "videoSources": [
+    "Chiikawa 官方动画短片动作参考（挥手、开心跳跃、眨眼、庆祝）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created based on verified official visual traits",
+  "license": "Copyright © Nagano / Spiralcute — Fan / Educational Demo Only; Pending Rights Review",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "Procedural Three.js rigged keyframe & spring animations (idle, blink, wave, jump, happy, dance, sleep, christmas)",
+  "status": "pending_copyright_review"
+}

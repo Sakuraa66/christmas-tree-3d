@@ -1,0 +1,23 @@
+{
+  "id": "capylulu",
+  "name": "水豚噜噜",
+  "enName": "Capylulu",
+  "species": "黄色圆滚滚水豚（头顶小橘子）",
+  "authorOrRightsHolder": "铁罐（北京）文化传媒有限公司",
+  "referenceImageSources": [
+    "水豚噜噜官方公开设定与百科资料（2024年推出）",
+    "核心辨识特征：温柔淡黄色圆滚滚身体（非普通棕色水豚）、头顶标志性橙色小橘子配绿叶、慵懒眯眼与圆润吻部"
+  ],
+  "videoSources": [
+    "水豚噜噜官方短视频与表情包动态参考（泡澡、吃冰淇淋、休息、松弛摇摆）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created based on verified official visual traits",
+  "license": "Copyright © 铁罐（北京）文化传媒有限公司 — Fan / Educational Demo Only; Pending Rights Review",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "Procedural Three.js animations (idle, blink, bath, icecream, sleep, happy, dance, christmas)",
+  "status": "pending_copyright_review"
+}

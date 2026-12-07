@@ -1,0 +1,24 @@
+{
+  "id": "naiwa",
+  "name": "奶蛙 / 奶娃",
+  "enName": "Naiwa (Mochi Frog)",
+  "species": "黄色圆滚滚梨形软体卡通玩偶（绿眼眶、浅奶油腹、棕褐手脚）",
+  "authorOrRightsHolder": "网络迷因二创形象（软体互动机制参考 MIT 许可的 xjsbx8/mochi-tree）",
+  "referenceImageSources": [
+    "用户提示词指定的两张黄色3D卡通奶蛙造型描述（注：本轮对话未附带图片文件，已严格按提示词特征与公开奶蛙资料核对建模）",
+    "网络公开「奶蛙」3D玩偶参考资料：梨形一体式黄色圆润身躯、绿色大眼眶+黑色大瞳孔、浅奶油色大块腹部、棕褐色手掌与脚掌、短粗圆润四肢、细黑线嘴巴",
+    "软体物理与互动参考：https://github.com/xjsbx8/mochi-tree (MIT License, Copyright 2026 MochiServe Studio)；已核实 MochiTree 为2D转台贴图麻薯青蛙，本项目奶蛙为独立构建的真3D软体模型，不混同二者IP归属"
+  ],
+  "videoSources": [
+    "MochiTree 软体挤压/回弹/拖拽/多米诺参考 + 奶蛙3D玩偶姿态参考（自然站立、挥手、左右摇晃、半蹲、双手抱肚、张开双手、自然眨眼）"
+  ],
+  "modelSource": "Procedural True-3D sculptural mesh (Three.js PBR + volume-preserving 3D soft-body spring-damper deformation)",
+  "license": "Soft-body interaction code inspired by xjsbx8/mochi-tree (MIT); Character IP origin is internet meme — Pending Rights Review for public/commercial distribution",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "True 3D procedural soft-body physics + rigged limb animations (idle, blink, wave, sway, squat, hugBelly, openArms, happy, dance, christmas)",
+  "status": "pending_copyright_review"
+}

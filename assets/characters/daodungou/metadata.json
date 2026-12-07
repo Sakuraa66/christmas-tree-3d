@@ -1,0 +1,23 @@
+{
+  "id": "daodungou",
+  "name": "刀盾狗",
+  "enName": "Daodungou (Sword & Shield Shiba-Frog)",
+  "species": "柴犬头 + 蛤蟆身 + 刀与盾（网络迷因角色）",
+  "authorOrRightsHolder": "互联网社区集体二创迷因（源自 What the dog doing 空耳梗）",
+  "referenceImageSources": [
+    "2026 网络迷因「我的刀盾狗 / 蛤蟆柴犬」公开资料与 3D 摆件参考",
+    "核心辨识特征：黄白柴犬头（尖耳、呆滞迷茫Doge眼神）+ 绿色圆润蛤蟆身体与弯曲蛙肢 + 一手持钢刀、一手持圆盾"
+  ],
+  "videoSources": [
+    "短视频平台刀盾狗动态参考（举盾防御、挥刀、站岗、休息）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created based on verified meme traits",
+  "license": "Community Meme / Unknown Original Author — Non-Commercial Demo Only; Pending Rights Review",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "Procedural Three.js animations (idle, blink, shield, slash, guard, sleep, dance, christmas)",
+  "status": "pending_copyright_review"
+}

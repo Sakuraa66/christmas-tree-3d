@@ -1,10 +1,15 @@
 // ============================================================
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
-import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto } from "./main.js";
+import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto, applyTheme, getVisualState, explodeGiftBox, spawnTreeCharm, isThemeLocked } from "./main.js";
+import { CORE_THEME_IDS, EXTRA_THEME_IDS } from "./modules/themes.js";
 import { HandLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 import { gesture, photos, bus } from "./store.js";
 import { recognize, applyTakeover, updateTrainer, initTrainer, showTrainer, resetRecognition, setPreviewMode, togglePreviewMode, config as learnConfig } from "./gesture-learn.js";
+import { initCharacterSystem } from "./modules/characters.js";
+import { initStudioUI } from "./modules/ui-studio.js";
+
+const initialThemeId = initStudioUI();
 
 console.log("✅ app.js loaded");
 
@@ -87,7 +92,7 @@ const okStates = [false, false];      // OK 迟滞状态
 // 迟滞「宽松保持」的最长时长：超过就强制过期清零。
 // 根因：宽松保持条件让旧手势赖着不走，以前只有「手移出画面」的无手分支才清零，
 // 所以切换手势必须把手移出去。现在超时自动过期，切换无需再移手。
-const HYST_HOLD_MS = 140;
+const HYST_HOLD_MS = 55;
 const pinchSince = [0, 0];
 const pointSince = [0, 0];
 const okSince = [0, 0];
@@ -96,7 +101,21 @@ let viewerAutoCloseTimer = null;
 
 // OK 文案展示状态
 let wishAnimating = false;
+let wishTimer1 = null;
+let wishTimer2 = null;
 let lastWishIndex = -1;
+
+function hideWishQuoteNow() {
+  clearTimeout(wishTimer1);
+  clearTimeout(wishTimer2);
+  wishAnimating = false;
+  gesture.wishActive = false;
+  const q = els.wishQuote;
+  if (q) {
+    q.getAnimations().forEach((a) => a.cancel());
+    q.classList.remove("is-visible");
+  }
+}
 
 // 手势平滑 / 手掌旋转追踪
 let smoothOpenness = 0;
@@ -106,6 +125,43 @@ let lastPalmAngleTime = 0;
 let smoothSpin = 0;
 let okPrev = false;          // 上一帧 OK 状态，用于边沿触发
 let okCooldownUntil = 0;     // OK 触发冷却
+let peacePrev = false;
+let peaceCooldownUntil = 0;
+let clapPrev = false;
+let clapCooldownUntil = 0;
+let thumbUpPrev = false;
+let thumbUpCooldownUntil = 0;
+let rockPrev = false;
+let rockCooldownUntil = 0;
+let heartPrev = false;
+let heartCooldownUntil = 0;
+let starPrev = false;
+let starCooldownUntil = 0;
+let cShapePrev = false;
+let cShapeCooldownUntil = 0;
+let cShapeHoldSince = 0;
+// 双手合击动态追踪：支持「两掌突然聚拢」与「两掌合为一体（2只手瞬间合并成1只手）」判定
+let prevHandCount = 0;
+let lastTwoHandSpan = 1;
+let lastTwoHandTime = 0;
+let twoHandPeakSpan = 0;
+let twoHandPeakTime = 0;
+let clapHoldUntil = 0;
+// 月牙 / 五角星粒子汇聚保持计时（触发后自动保持数秒，握拳/切换其他手势可立刻打断）
+let moonMorphUntil = 0;
+let starMorphUntil = 0;
+
+function cycleThemeByGesture() {
+  if (isThemeLocked()) {
+    showToast("🔒 当前主题已锁定，点左下角解锁后可换色", 2000);
+    return;
+  }
+  const allThemes = [...CORE_THEME_IDS, ...EXTRA_THEME_IDS];
+  const cur = getVisualState().themeId;
+  const next = allThemes[(allThemes.indexOf(cur) + 1) % allThemes.length];
+  applyTheme(next, true);
+  showToast(`👍 手势换色：已切换主题「${next.toUpperCase()}」✦`, 2200);
+}
 let currentLandmarks = [];  // 当前帧手部关键点，供全屏追踪可视化使用
 let leadHandIdx = 0;        // 主导手索引（做「9」手势检测用）
 let trackingVisible = true; // 全屏追踪可视化开关（V 键切换）
@@ -389,48 +445,53 @@ function classifyHand(lm, handIdx) {
   const thumbSpread = dist2(lm[4], lm[17]) / scale;
   const thumbOpen = thumbSpread > 0.95;
 
-  // 捏合：拇指尖与食指尖贴近，**且其余手指不是全弯**（全弯=握拳，必须排除）
-  // 这是修复「握拳被误判为捏合」的关键：握拳时拇指搭在食指上距离也很近，
-  // 但握拳的三指 exts 都很低；真正的捏合/OK 其余三指是伸开的。
+  // 去掉容易与握拳/OK 重叠的「捏合」，改为辨识度极高的「✌️ 剪刀手（派对狂欢）」！
   const pinchRatio = dist2(lm[4], lm[8]) / scale;
-  const fingersCurled = othersAvg < 0.34;   // 其余三指基本都弯着 → 视为握拳倾向
+  const fingersCurled = othersAvg < 0.45 || openness < 0.35;
   const tHand = performance.now();
-  const wasPinch = pinchStates[handIdx];
-  // 严格进入 / 宽松保持；宽松保持超过 HYST_HOLD_MS 未再满足严格条件 → 强制过期
-  const pinchStrict = pinchRatio < 0.38;
-  let pinch = wasPinch ? pinchRatio < 0.55 : pinchStrict;
-  if (pinchStrict) pinchSince[handIdx] = tHand;
-  else if (wasPinch && tHand - pinchSince[handIdx] > HYST_HOLD_MS) pinch = false;
-  if (fingersCurled) pinch = false;          // 握拳优先，绝不判为捏合
-  pinchStates[handIdx] = pinch;
+  const pinch = false;
+  pinchStates[handIdx] = false;
 
-  // 标准 OK 手势：拇指(4)+食指(8)捏成圈，中指(12)/无名指(16)/小指(20)三指伸直向上。
-  //   判据：圈(拇指食指近) + 中无小三指伸直 + 食指相对弯曲（凑向拇指成圈）。
-  //   带迟滞防止抖动。
-  const ringClosed = pinchRatio < 0.55;                 // 拇指食指成圈
-  const threeFingersUp = exts[1] > 0.52 && exts[2] > 0.52 && exts[3] > 0.52;
-  const okCircle = ringClosed && threeFingersUp;
+  // 去掉容易误触的剪刀手，保留清晰易认的单手手势：OK / 食指 / 点赞换色 / 摇滚炸礼盒 / 握拳 / 张开
+  const peace = false;
+
+  // 🤘 摇滚手势 (Rock / ILY)：食指(0) + 小指(3) 伸直，中指(1) + 无名指(2) 弯曲 -> 引爆树下礼盒！
+  const rock = exts[0] > 0.58 && exts[3] > 0.55 && exts[1] < 0.42 && exts[2] < 0.42;
+
+  // 👍 点赞竖大拇指 (Thumbs Up)：四指收拢 + 大拇指明显朝上伸出 -> 一键切换主题配色！
+  const thumbUp = openness < 0.28 && thumbOpen && lm[4].y < lm[2].y - 0.04;
+
+  // 👌 标准 OK 手势：拇指(4)+食指(8)捏成圈，其余三指自然伸展（适当放宽小指投影角度，更容易触发）
+  const ringClosed = pinchRatio < 0.54;
+  const threeFingersUp = exts[1] > 0.46 && exts[2] > 0.42 && ((exts[1] + exts[2] + exts[3]) / 3) > 0.46;
+  const okStrict = ringClosed && threeFingersUp && !fingersCurled && !peace;
   const wasOk = okStates[handIdx];
-  const okStrict = okCircle;
-  const okLoose = pinchRatio < 0.68 && exts[1] > 0.44 && exts[2] > 0.44 && exts[3] > 0.44;
+  const okLoose = pinchRatio < 0.62 && exts[1] > 0.40 && exts[2] > 0.36 && ((exts[1] + exts[2] + exts[3]) / 3) > 0.40 && !fingersCurled && !peace;
   let ok = wasOk ? okLoose : okStrict;
   if (okStrict) okSince[handIdx] = tHand;
   else if (wasOk && tHand - okSince[handIdx] > HYST_HOLD_MS) ok = false;
+  if (fingersCurled || peace) ok = false;
 
-  // 指向（伸食指）：食指指尖明显比其余三指伸得更远，且食指关节够直。
-  //   这样即使手掌侧转/其余三指自然半弯，也能稳定识别，不再被误判为「旋掌」。
-  //   带迟滞防抖：进入严格、保持宽松。
+  // 👆 指向（仅伸食指）：食指伸直且明显高于其余三指（排除剪刀手）
   const wasPoint = pointStates[handIdx];
-  const pointOk = indexBend > 145 && indexReach > 1.22 && idx > othersMax + 0.06;
-  const pointKeep = indexBend > 132 && indexReach > 1.14 && idx > othersMax + 0.02;
+  const pointOk = !peace && indexBend > 142 && indexReach > 1.22 && idx > othersMax + 0.08;
+  const pointKeep = !peace && indexBend > 130 && indexReach > 1.14 && idx > othersMax + 0.04;
   let point = wasPoint ? pointKeep : pointOk;
   if (pointOk) pointSince[handIdx] = tHand;
   else if (wasPoint && tHand - pointSince[handIdx] > HYST_HOLD_MS) point = false;
+  if (fingersCurled || peace) point = false;
   pointStates[handIdx] = point;
 
-  // 互斥：OK(心愿文案) 优先，抑制指向/捏合，避免一个手势同时触发多种效果。
-  if (ok) { point = false; pinch = false; }
+  if (peace) { ok = false; point = false; }
+  else if (point) { ok = false; }
   okStates[handIdx] = ok;
+
+  // 🌙 比 C 手势（字母 C）：同时兼容「四指并拢与大拇指弯成 C」和「大拇指+食指弯成 C、三指收拢」
+  const thumbToIndexMcp = dist2(lm[4], lm[5]) / scale;
+  const cGapOk = pinchRatio > 0.38 && pinchRatio < 1.62 && thumbToIndexMcp > 0.30;
+  const cWholeHand = cGapOk && openness > 0.24 && openness < 0.84 && indexBend > 60 && indexBend < 166 && lm[4].y > lm[8].y - 0.03;
+  const cTwoFinger = cGapOk && indexBend > 60 && indexBend < 166 && othersAvg < 0.56 && idx > 0.16;
+  const cShape = !thumbUp && !rock && !ok && !point && (cWholeHand || cTwoFinger);
 
   const cx = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
   const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
@@ -449,7 +510,7 @@ function classifyHand(lm, handIdx) {
   const palmAngle = angleH + diff * 0.5;
 
   return {
-    openness, pinch, point, ok, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
+    openness, pinch, point, ok, peace, rock, thumbUp, cShape, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
     palm: { x: cx, y: cy },
     pinchPoint: { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 },
     index: { x: lm[8].x, y: lm[8].y },
@@ -474,7 +535,17 @@ function updateGesture(results) {
     gesture.spin = smoothSpin;
     gesture.spinActive = false;
     gesture.ok = false;
+    const tEmpty = now();
+    gesture.heart = false;
+    gesture.cShape = tEmpty < moonMorphUntil;
+    gesture.starShape = tEmpty < starMorphUntil;
+    gesture.clap = tEmpty < clapHoldUntil;
     okPrev = false;
+    clapPrev = false;
+    cShapePrev = false;
+    starPrev = false;
+    cShapeHoldSince = 0;
+    prevHandCount = 0;
     lastPalmAngle = null;
     pointStates[0] = pointStates[1] = false;
     pinchStates[0] = pinchStates[1] = false;
@@ -483,7 +554,7 @@ function updateGesture(results) {
     pinchSince[0] = pinchSince[1] = 0;
     okSince[0] = okSince[1] = 0;
     gesture.pathActive = false;
-    gesture.mode = "idle";
+    gesture.mode = gesture.starShape ? "starShape" : gesture.cShape ? "cShape" : gesture.clap ? "clap" : "idle";
     renderDebug("未检测到手\n把手伸到摄像头前试试");
     return list;
   }
@@ -491,14 +562,170 @@ function updateGesture(results) {
   const hs = list.map((lm, i) => classifyHand(lm, i));
   for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; }
 
-  // 平滑张合度与缩放，消除识别抖动
+  // 提高张合度响应速度（从 0.32 提到 0.62），握拳瞬间立刻聚树，不再拖泥带水
   const rawOpenness = hs.reduce((s, h) => s + h.openness, 0) / hs.length;
-  smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
+  smoothOpenness += (rawOpenness - smoothOpenness) * 0.62;
   gesture.openness = smoothOpenness;
-  const okNow = hs.some(h => h.ok);
-  gesture.pinch = hs.some(h => h.pinch) && !okNow;
-  gesture.point = hs.some(h => h.point) && !okNow;
+  // 双手组合手势（优先级：👏 双手合击 > 🔺 双手三角变星 > 🫶 双手比心）：
+  //   1) 👏 双手合击：支持「两掌突然快速聚拢」「两掌贴合」以及「两掌合为一体（2只手瞬间合并为1只手轮廓）」！
+  //   2) 🔺 双手三角/屋顶：指尖在上方相接，但双掌与手腕在下方明显拉开（绝不与合掌混淆），28000粒子汇聚成发光五角星！
+  //   3) 🫶 双手比心：食指弯曲相接 + 拇指相接 + 掌心分开，28000粒子汇聚成玫瑰金大爱心！
+  const tFrame = now();
+  let starNow = false;
+  let heartNow = false;
+  let clapNow = false;
+
+  // 情况 1：刚才还是 2 只手且正在靠近，这一帧突然合并成 1 只手（两掌拍合为一体导致遮挡合并！）
+  if (list.length === 1 && prevHandCount >= 2 && lastTwoHandSpan < 0.32 && (tFrame - lastTwoHandTime) < 380) {
+    clapNow = true;
+    clapHoldUntil = tFrame + 750;
+  }
+
+  if (list.length >= 2) {
+    const idxDist = dist2(list[0][8], list[1][8]);
+    const midDist = dist2(list[0][12], list[1][12]);
+    const topTipDist = Math.min(idxDist, midDist);
+    const thumbDist = dist2(list[0][4], list[1][4]);
+    const wristDist = dist2(list[0][0], list[1][0]);
+    const palmSpan = dist2(hs[0].palm, hs[1].palm);
+
+    // 记录近 700ms 内双手曾张开的最大间距，用于检测「两掌突然聚拢」
+    if (tFrame - twoHandPeakTime > 700 || palmSpan > twoHandPeakSpan) {
+      twoHandPeakSpan = palmSpan;
+      twoHandPeakTime = tFrame;
+    }
+
+    const avgIdxY = (list[0][8].y + list[1][8].y) * 0.5;
+    const avgMidY = (list[0][12].y + list[1][12].y) * 0.5;
+    const avgTipY = Math.min(avgIdxY, avgMidY);
+    const avgThumbY = (list[0][4].y + list[1][4].y) * 0.5;
+    const avgWristY = (list[0][0].y + list[1][0].y) * 0.5;
+
+    const tipsAboveWrists = avgTipY < avgWristY - 0.05;
+    const idxAboveThumb = avgIdxY < avgThumbY - 0.025;
+    const straightHands = hs[0].indexBend > 112 && hs[1].indexBend > 112;
+
+    // 👏 双手合击判定（最先判断，绝不被三角/比心抢走）：
+    //   a) 两掌贴合（掌心近且手腕也靠拢）
+    //   b) 两掌突然快速聚拢（从张开状态迅速合拢到 <0.24）
+    const rapidConverge = palmSpan < 0.25 && (
+      (twoHandPeakSpan > 0.28 && twoHandPeakSpan - palmSpan > 0.09) ||
+      (lastTwoHandSpan - palmSpan > 0.055)
+    );
+    const palmsMergedClose = palmSpan < 0.18 && wristDist < 0.23;
+    const isClap = palmsMergedClose || rapidConverge;
+
+    // 🔺 双手三角/屋顶：必须双掌与手腕在下方明显拉开（palmSpan > 0.19 && wristDist > 0.23），才算三角形/屋顶！
+    const baseWide = palmSpan > 0.19 && wristDist > 0.23;
+    const isRoofTriangle = baseWide && topTipDist < 0.21 && wristDist > topTipDist + 0.10 &&
+      tipsAboveWrists && straightHands && hs[0].openness > 0.32 && hs[1].openness > 0.32;
+    const isFingerTriangle = palmSpan > 0.18 && idxDist < 0.21 && thumbDist < 0.25 && idxAboveThumb && straightHands;
+
+    // 🫶 双手比心：食指弯曲相接 + 拇指相接 + 掌心分开
+    const isHeart = idxDist < 0.20 && thumbDist < 0.24 && palmSpan > 0.17;
+
+    if (isClap) {
+      clapNow = true;
+      clapHoldUntil = tFrame + 750;
+    } else if (isRoofTriangle || isFingerTriangle) {
+      starNow = true;
+    } else if (isHeart) {
+      heartNow = true;
+    }
+
+    lastTwoHandSpan = palmSpan;
+    lastTwoHandTime = tFrame;
+  }
+  prevHandCount = list.length;
+
+  const clapActive = clapNow || (tFrame < clapHoldUntil);
+  const rockNow = !clapActive && !starNow && !heartNow && hs.some(h => h.rock);
+  const thumbUpNow = !clapActive && !starNow && !heartNow && !rockNow && hs.some(h => h.thumbUp);
+  const rawCShape = !clapActive && !starNow && !heartNow && !rockNow && !thumbUpNow && hs.some(h => h.cShape);
+  if (rawCShape) {
+    if (!cShapeHoldSince) cShapeHoldSince = tFrame;
+  } else {
+    cShapeHoldSince = 0;
+  }
+  const cShapeNow = rawCShape && (tFrame - cShapeHoldSince >= 140);
+  const okNow = !clapActive && !starNow && !heartNow && !rockNow && !thumbUpNow && !cShapeNow && hs.some(h => h.ok);
+
+  // 握拳 / 比心 / 合击 / OK 时立刻取消月牙或星星的保持态，丝滑切回圣诞树或对应形态
+  const isFistNow = rawOpenness < 0.24 && !cShapeNow && !thumbUpNow && !rockNow;
+  if (isFistNow || heartNow || clapActive || okNow) {
+    moonMorphUntil = 0;
+    starMorphUntil = 0;
+  }
+
+  const tAct = tFrame;
+  // 🌙 比 C 边沿触发：28000 颗星光粒子汇聚成璀璨立体大月牙 + 树上绽放多彩小月牙！
+  if (cShapeNow && !cShapePrev && tAct > cShapeCooldownUntil) {
+    gesture.cShapePulse++;
+    cShapeCooldownUntil = tAct + 1400;
+    moonMorphUntil = tAct + 3800;
+    starMorphUntil = 0;
+    spawnTreeCharm("moon", 3);
+    showToast("🌙 比 C 汇聚月牙 · 28000 颗星光幻化为璀璨立体大月牙 ✦", 2600);
+  }
+  cShapePrev = cShapeNow;
+
+  // ⭐ 双手三角边沿触发：28000 颗星光粒子汇聚成璀璨立体五角星 + 树上绽放多彩五角星！
+  if (starNow && !starPrev && tAct > starCooldownUntil) {
+    gesture.starShapePulse++;
+    starCooldownUntil = tAct + 1400;
+    starMorphUntil = tAct + 3800;
+    moonMorphUntil = 0;
+    spawnTreeCharm("star", 3);
+    showToast("⭐ 双手三角汇聚星星 · 28000 颗星光幻化为璀璨五角星 ✦", 2600);
+  }
+  starPrev = starNow;
+
+  const moonActive = cShapeNow || (tAct < moonMorphUntil);
+  const starActive = starNow || (tAct < starMorphUntil);
+
+  gesture.starShape = starActive;
+  gesture.heart = heartNow;
+  gesture.cShape = moonActive && !starActive;
+  gesture.clap = clapActive;
+  gesture.rock = rockNow;
+  gesture.thumbUp = thumbUpNow;
+  gesture.pinch = false;
+  gesture.point = !clapActive && !starNow && !heartNow && !rockNow && !thumbUpNow && !cShapeNow && !okNow && hs.some(h => h.point);
   gesture.ok = okNow;
+
+  // 只要你在画面内从 OK 切换成了其他手势，立刻收起 OK 文案并恢复圣诞树！
+  if (!okNow && gesture.wishActive && (gesture.point || gesture.heart || gesture.cShape || gesture.starShape || gesture.clap || gesture.rock || gesture.thumbUp || rawOpenness < 0.36)) {
+    hideWishQuoteNow();
+  }
+
+  // 👍 点赞手势边沿触发：切换主题配色！
+  if (thumbUpNow && !thumbUpPrev && tAct > thumbUpCooldownUntil) {
+    gesture.thumbUpPulse++;
+    thumbUpCooldownUntil = tAct + 1600;
+    cycleThemeByGesture();
+  }
+  thumbUpPrev = thumbUpNow;
+
+  // 🤘 摇滚手势边沿触发：引爆树下小礼盒，喷发彩带与彩蛋！
+  if (rockNow && !rockPrev && tAct > rockCooldownUntil) {
+    gesture.rockPulse++;
+    rockCooldownUntil = tAct + 1500;
+    explodeGiftBox();
+  }
+  rockPrev = rockNow;
+
+  // 👏 双手合掌撞击边沿触发：全员多米诺烟花撞击波 + 触发提示词！
+  if (clapNow && !clapPrev && tAct > clapCooldownUntil) {
+    gesture.clapPulse++;
+    clapCooldownUntil = tAct + 1400;
+    const CLAP_LINES = [
+      "👏 双手合击 · 星光烟花爆发！全员多米诺大弹跳 ✦",
+      "👏 掌声雷动 · 满树星河为你点亮，萌宠欢呼起跳 ✦",
+      "👏 拍手欢呼 · 圣诞好运降临，全场星光共鸣 ✦",
+    ];
+    showToast(CLAP_LINES[gesture.clapPulse % CLAP_LINES.length], 2600);
+  }
+  clapPrev = clapNow;
 
   // OK 手势：从无到有时发一次脉冲（带冷却，避免持续触发）
   // 接管模式下交给 ML 层的边沿触发，这里跳过，避免同一手势触发两次文案
@@ -564,7 +791,7 @@ function updateGesture(results) {
   gesture.pointY = pointer.index.y;
   gesture.pinchX = mx(pincer.pinchPoint);
   gesture.pinchY = pincer.pinchPoint.y;
-  gesture.palmX = mx(pointer.palm.x);
+  gesture.palmX = mx(pointer.palm);
   gesture.palmY = pointer.palm.y;
 
   // 双手：手掌间距 → 整体缩放；单手：张合度 → 轻微缩放（均平滑）
@@ -585,12 +812,17 @@ function updateGesture(results) {
   if (gesture.palmPath.length > 48) gesture.palmPath.shift();
   gesture.pathActive = gesture.palmPath.length > 3;
 
-  // 模式优先级：OK > 指向 > 捏合 > 旋转 > 握拳/张开
-  gesture.mode = gesture.ok ? "ok"
+  // 模式优先级：比心 > 三角生星 > 比C生月牙 > 双手合击 > 摇滚炸礼盒 > 点赞换色 > OK > 食指 > 旋转 > 握拳/张开
+  gesture.mode = gesture.heart ? "heart"
+    : gesture.starShape ? "starShape"
+    : gesture.cShape ? "cShape"
+    : gesture.clap ? "clap"
+    : gesture.rock ? "rock"
+    : gesture.thumbUp ? "thumbUp"
+    : gesture.ok ? "ok"
     : gesture.point ? "point"
-    : gesture.pinch ? "pinch"
     : gesture.spinActive ? "spin"
-    : gesture.openness < 0.32 ? "fist"
+    : gesture.openness < 0.34 ? "fist"
     : "open";
 
   if (debugOn) {
@@ -658,8 +890,14 @@ function resizeTrail() {
 window.addEventListener("resize", resizeTrail);
 resizeTrail();
 
-// 全屏视觉：手掌轨迹 + 手部骨架 + 食指指尖准星（镜像坐标，与用户视角一致）
+let smoothLandmarks = [];
+let lastTrailTime = 0;
+
+// 全屏视觉：手掌轨迹 + 手部骨架 + 食指指尖准星（高刷 165-300Hz 逐帧插值丝滑跟手）
 function drawTrail() {
+  const tNowTrail = now();
+  const dtTrail = Math.min(0.05, Math.max(0.001, (tNowTrail - (lastTrailTime || tNowTrail)) / 1000));
+  lastTrailTime = tNowTrail;
   const W = window.innerWidth, H = window.innerHeight;
   trailCtx.clearRect(0, 0, W, H);
 
@@ -668,7 +906,7 @@ function drawTrail() {
   if (path.length >= 3) {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
-      const age = clamp((now() - b.t) / 1400);
+      const age = clamp((tNowTrail - b.t) / 1400);
       const alpha = (1 - age) * 0.5;
       if (alpha <= 0) continue;
       trailCtx.beginPath();
@@ -689,7 +927,24 @@ function drawTrail() {
     trailCtx.fill();
   }
 
-  if (!trackingVisible || !currentLandmarks.length) return;
+  if (!trackingVisible || !currentLandmarks.length) {
+    smoothLandmarks = [];
+    return;
+  }
+
+  // 高刷关键点平滑插值：消除摄像头帧率阶梯感，在 165-300Hz 屏幕上丝滑如水
+  const lmLerp = 1 - Math.exp(-dtTrail * 32);
+  if (smoothLandmarks.length !== currentLandmarks.length) {
+    smoothLandmarks = currentLandmarks.map(lm => lm.map(p => ({ x: p.x, y: p.y })));
+  } else {
+    for (let h = 0; h < currentLandmarks.length; h++) {
+      const src = currentLandmarks[h], dst = smoothLandmarks[h];
+      for (let i = 0; i < src.length; i++) {
+        dst[i].x += (src[i].x - dst[i].x) * lmLerp;
+        dst[i].y += (src[i].y - dst[i].y) * lmLerp;
+      }
+    }
+  }
 
   // media landmark 是摄像头原始坐标（未镜像）；屏幕坐标需 x → 1-x
   const sx = (p) => (1 - p.x) * W;
@@ -698,7 +953,7 @@ function drawTrail() {
   const line = isPoint ? "rgba(150,240,205," : "rgba(196,224,255,";
   const dot = isPoint ? "rgba(170,255,220," : "rgba(232,240,255,";
 
-  currentLandmarks.forEach((lm) => {
+  smoothLandmarks.forEach((lm) => {
     // 骨架连线（低透明度，不喧宾夺主）
     trailCtx.strokeStyle = line + "0.32)";
     trailCtx.lineWidth = 2;
@@ -719,7 +974,7 @@ function drawTrail() {
   });
 
   // —— 主导手的食指指尖准星 + 指向射线 ——
-  const lead = currentLandmarks[0];
+  const lead = smoothLandmarks[0];
   if (lead) {
     const ix = sx(lead[8]), iy = sy(lead[8]);
     const pip = lead[6];
@@ -784,10 +1039,16 @@ function updateHUD() {
     idle: ["等待手势", "张开手掌，让树在光里舒展", 0.15],
     fist: ["握拳 · 聚合", "星光收拢，化作一棵圣诞树", 1 - gesture.openness],
     open: ["张开 · 绽放", "双手开合，缩放并扩散这棵树", gesture.openness],
-    pinch: ["捏合 · 悬浮", "星光悬停散开，看着这棵树", 0.9],
-    spin: ["旋掌 · 转动", "顺 / 逆时针转动手掌，让树旋转", 0.7],
-    point: ["指尖 · 牵引", "食指牵引星光，让光随笔尖流动", 1],
+    pinch: ["捏合 · 抓取拖拽", "已激活 3D 抓取，移动手掌拖拽角色或悬浮星光", 0.9],
+    spin: ["旋掌 · 转动", "顺 / 逆时针转动手掌，让树与选中角色旋转", 0.7],
+    point: ["食指 · 星光指引", "指尖悬停角色触发 Q 弹互动，悬停照片放大观赏", 1],
     ok: ["OK · 心愿", "星光四散，一句只给你的话", 1],
+    heart: ["双手比心 · 玫瑰星海", "28000 颗粒子幻化为立体玫瑰金大爱心 ♥", 1],
+    cShape: ["比 C · 生成月牙", "在圣诞树上绽放多彩发光小月牙 🌙", 1],
+    starShape: ["双手三角 · 生成星星", "在圣诞树上绽放多彩发光五角星 ⭐", 1],
+    clap: ["双手合击 · 撞击波", "烟花大爆发 + 全员多米诺弹跳摇晃 ✦", 1],
+    thumbUp: ["点赞 · 切换主题", "一键变换圣诞树与极光配色 ✦", 1],
+    rock: ["摇滚 · 惊喜礼盒", "引爆树下小礼盒，喷发 3D 彩带与彩蛋 ✦", 1],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
   els.gestureTitle.textContent = label[0];
@@ -799,10 +1060,94 @@ function updateHUD() {
     item.classList.toggle("is-active", item.dataset.gesture === dockMode);
   });
 
-  els.handCount.textContent = gesture.handCount + " / 2";
+  els.handCount.textContent = gesture.handCount === 0
+    ? "未检测到手"
+    : gesture.handCount === 1
+      ? "1 只手 · 操控中"
+      : "2 只手 · 双手缩放";
   els.cameraPanel.classList.toggle("is-tracking", gesture.handPresent);
   els.videoPlaceholder.style.opacity = gesture.handPresent ? "0" : "1";
 }
+
+// 让底部手势说明栏的每一项都支持点击直接触发/演示对应效果（无需盲猜每个手势做什么！）
+let demoPulseTimer = null;
+els.gestureDock?.querySelectorAll(".gesture-item").forEach((item) => {
+  item.addEventListener("click", () => {
+    const g = item.dataset.gesture;
+    clearTimeout(demoPulseTimer);
+    if (g === "fist") {
+      gesture.handPresent = false;
+      gesture.openness = 0;
+      gesture.spin = 0;
+      gesture.ok = false;
+      gesture.mode = "fist";
+      showToast("✊ 握拳效果：星光粒子聚拢成璀璨圣诞树，角色靠拢树下 ✦", 2400);
+    } else if (g === "open") {
+      gesture.handPresent = true;
+      gesture.openness = 1;
+      gesture.scale = 1.18;
+      gesture.mode = "open";
+      showToast("🖐 张开效果：粒子绽放星云，角色开心欢呼（3.5 秒后自动回聚）✦", 2600);
+      demoPulseTimer = setTimeout(() => { gesture.handPresent = false; gesture.openness = 0; gesture.mode = "idle"; }, 3500);
+    } else if (g === "spin") {
+      gesture.handPresent = true;
+      gesture.spin = 2.4;
+      gesture.spinActive = true;
+      gesture.mode = "spin";
+      showToast("🔄 旋掌效果：顺时针加速旋转圣诞树与选中角色 ✦", 2200);
+      demoPulseTimer = setTimeout(() => { gesture.spin = 0; gesture.spinActive = false; gesture.handPresent = false; gesture.mode = "idle"; }, 2600);
+    } else if (g === "ok") {
+      gesture.heart = false;
+      gesture.okPulse++;
+      showWishQuote();
+      showToast("👌 OK 心愿：星光大爆发 + 随机心愿文案 + 全员庆祝 ✦", 2600);
+    } else if (g === "heart") {
+      gesture.wishActive = false;
+      gesture.ok = false;
+      gesture.handPresent = true;
+      gesture.heart = true;
+      gesture.mode = "heart";
+      showToast("♥ 双手比心：28000 粒子幻化为立体玫瑰金大爱心（4.5 秒后复原）✦", 3000);
+      demoPulseTimer = setTimeout(() => { gesture.heart = false; gesture.handPresent = false; gesture.mode = "idle"; updateHUD(); }, 4500);
+    } else if (g === "cShape") {
+      gesture.wishActive = false;
+      gesture.heart = false;
+      gesture.starShape = false;
+      gesture.cShape = true;
+      gesture.mode = "cShape";
+      moonMorphUntil = now() + 4500;
+      starMorphUntil = 0;
+      spawnTreeCharm("moon", 3);
+      showToast("🌙 比 C 汇聚月牙 · 28000 颗星光幻化为璀璨立体大月牙（4.5 秒后复原）✦", 3000);
+      demoPulseTimer = setTimeout(() => { gesture.cShape = false; moonMorphUntil = 0; gesture.mode = "idle"; updateHUD(); }, 4500);
+    } else if (g === "starShape") {
+      gesture.wishActive = false;
+      gesture.heart = false;
+      gesture.cShape = false;
+      gesture.starShape = true;
+      gesture.mode = "starShape";
+      starMorphUntil = now() + 4500;
+      moonMorphUntil = 0;
+      spawnTreeCharm("star", 3);
+      showToast("⭐ 双手三角汇聚星星 · 28000 颗星光幻化为璀璨五角星（4.5 秒后复原）✦", 3000);
+      demoPulseTimer = setTimeout(() => { gesture.starShape = false; starMorphUntil = 0; gesture.mode = "idle"; updateHUD(); }, 4500);
+    } else if (g === "clap") {
+      gesture.wishActive = false;
+      gesture.clapPulse++;
+      gesture.mode = "clap";
+      showToast("👏 双手合击 · 触发星光撞击波 + 全员多米诺大弹跳 ✦", 2400);
+    } else if (g === "thumbUp") {
+      gesture.wishActive = false;
+      gesture.mode = "thumbUp";
+      cycleThemeByGesture();
+    } else if (g === "rock") {
+      gesture.wishActive = false;
+      gesture.mode = "rock";
+      explodeGiftBox();
+    }
+    updateHUD();
+  });
+});
 
 /* ============================================================
    六、照片查看器常量
@@ -869,13 +1214,15 @@ function showWishQuote() {
     { opacity: 1, transform: "translateY(0)" },
   ], { duration: 800, delay: 560, easing: ease, fill: "forwards" });
 
-  setTimeout(() => {
+  clearTimeout(wishTimer1);
+  clearTimeout(wishTimer2);
+  wishTimer1 = setTimeout(() => {
     q.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: "ease-in", fill: "forwards" });
     text.animate([
       { opacity: 1, transform: "translateY(0)", filter: "blur(0)" },
       { opacity: 0, transform: "translateY(-18px)", filter: "blur(10px)" },
     ], { duration: 900, easing: "ease-in", fill: "forwards" });
-    setTimeout(() => {
+    wishTimer2 = setTimeout(() => {
       q.classList.remove("is-visible");
       wishAnimating = false;
       gesture.wishActive = false;    // 文案收起，粒子平滑恢复
@@ -888,6 +1235,39 @@ function watchOkPulse() {
   if (gesture.okPulse !== lastOkPulse) {
     lastOkPulse = gesture.okPulse;
     showWishQuote();
+  }
+}
+
+// 食指悬停照片挂饰自动高亮并放大查看
+let pointHoverPhotoId = null;
+let pointHoverStart = 0;
+function watchPointPhoto(t) {
+  if (!gesture.handPresent || !gesture.point || viewerState.open) {
+    if (pointHoverPhotoId !== null) {
+      highlightPhoto(pointHoverPhotoId, false);
+      pointHoverPhotoId = null;
+    }
+    return;
+  }
+  const sp = getScreenPhotos();
+  let best = null, bestD = 0.085;
+  for (const p of sp) {
+    const d = Math.hypot(p.nx - gesture.pointX, p.ny - gesture.pointY);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  if (!best) {
+    if (pointHoverPhotoId !== null) { highlightPhoto(pointHoverPhotoId, false); pointHoverPhotoId = null; }
+    return;
+  }
+  if (best.id !== pointHoverPhotoId) {
+    if (pointHoverPhotoId !== null) highlightPhoto(pointHoverPhotoId, false);
+    pointHoverPhotoId = best.id;
+    pointHoverStart = t;
+    highlightPhoto(best.id, true);
+  } else if (t - pointHoverStart > 650) {
+    const rec = photos.find((x) => x.id === best.id);
+    if (rec) openViewer(rec);
+    pointHoverPhotoId = null;
   }
 }
 
@@ -1030,20 +1410,22 @@ els.memoryBtn.addEventListener("click", openMemory);
 els.memoryClose.addEventListener("click", closeMemory);
 els.memoryScrim.addEventListener("click", closeMemory);
 
-/** 批量添加图片文件 */
+/** 批量添加任意数量图片文件（支持一次多选几十张，全部自动均匀螺旋挂上树） */
 function addFiles(files) {
-  let n = 0;
-  for (const f of files) {
-    if (!f.type.startsWith("image/")) continue;
+  const imgFiles = [...files].filter(f => f.type.startsWith("image/"));
+  if (!imgFiles.length) { showToast("请选择图片文件"); return; }
+  let done = 0;
+  for (const f of imgFiles) {
     const reader = new FileReader();
     reader.onload = (e) => {
       addPhoto(e.target.result, f.name.replace(/\.[^.]+$/, ""));
-      n++;
-      if (n === 1) showToast("回忆已落在树上 ✦");
+      done++;
+      if (done === imgFiles.length) {
+        showToast(`已将 ${done} 张回忆照片均匀挂满圣诞树（当前共 ${photos.length} 张）✦`, 3000);
+      }
     };
     reader.readAsDataURL(f);
   }
-  if (![...files].some(f => f.type.startsWith("image/"))) showToast("请选择图片文件");
 }
 
 els.dropzone.addEventListener("click", () => els.fileInput.click());
@@ -1129,13 +1511,20 @@ if (els.welcomeClose) els.welcomeClose.addEventListener("click", dismissWelcome)
 
 function enterExperience(withCamera) {
   hideIntro();
-  bootScene();
+  bootScene(initialThemeId);
+  initCharacterSystem();
   loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
   root.classList.toggle("is-live", withCamera);
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
   setTimeout(() => { els.intro.style.display = "none"; }, 1000);
   showWelcomeOnce();
+}
+
+// 大众版 (christmas.html) 与专属版 (personal.html)：打开直接进入完整 3D 圣诞场景，绝不自动开启摄像头
+if (window.XMAS_DIRECT_ENTER) {
+  els.intro.style.display = "none";
+  enterExperience(false);
 }
 
 async function startCamera() {
@@ -1156,7 +1545,7 @@ async function startCamera() {
   els.startLabel.textContent = "正在开启…";
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 60, min: 30 } },
       audio: false,
     });
     els.webcam.srcObject = stream;
@@ -1167,13 +1556,16 @@ async function startCamera() {
     lastVideoTime = -1;
     enterExperience(true);
     startLoop();
-    showToast("摄像头已开启 · 试试握拳与张开 ✦", 3600);
+    bus.emit("camera:started");
+    showToast("摄像头已开启 · 食指悬停/捏合抓取角色，握拳/张开操控圣诞树 ✦", 4200);
   } catch (e) {
     console.error(e);
     showToast("摄像头开启失败：" + (e.message || e.name), 4200);
   }
   els.startLabel.textContent = "开启摄像头";
 }
+
+bus.on("camera:request-start", () => startCamera());
 
 els.startCamera.addEventListener("click", startCamera);
 els.startDemo.addEventListener("click", () => {
@@ -1230,6 +1622,11 @@ function startLoop() {
   function frame(t) {
     requestAnimationFrame(frame);
     if (!stream || !handLandmarker || els.webcam.readyState < 2) return;
+
+    // 手部骨架与金色星光拖尾随显示器最高刷新率（165/240/300Hz）无上限丝滑绘制！
+    drawTrail();
+
+    // 不节流、不省电：只要摄像头送来新的一帧就立即做 GPU 手势推理，响应零延迟！
     if (els.webcam.currentTime === lastVideoTime) return;
     lastVideoTime = els.webcam.currentTime;
 
@@ -1249,18 +1646,17 @@ function startLoop() {
     applyTakeover();
 
     drawOverlay(landmarks);
-    drawTrail();
     updateHUD();
     watchOkPulse();
+    watchPointPhoto(t);
     updateTrainer(t);
   }
   requestAnimationFrame(frame);
 }
 
-// 无摄像头时也保持轨迹画布干净
-requestAnimationFrame(function idleDraw() {
-  if (!loopRunning) drawTrail();
-  requestAnimationFrame(idleDraw);
+// 双击画面随时退出净屏观赏模式（防止用户找不到按钮）
+document.getElementById("scene-canvas")?.addEventListener("dblclick", () => {
+  if (learnConfig.previewMode) exitCinema();
 });
 
 // 键盘快捷：Esc 关闭大图 / 面板

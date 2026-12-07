@@ -656,9 +656,25 @@ export function updateTrainer(nowT) {
 
   const pred = lastPrediction;
   if (!pred) {
-    ui.predName.textContent = gesture.handPresent ? "识别中…" : "等待手势";
-    ui.predConf.textContent = "—";
-    for (const k of CLASS_KEYS) { ui.barEls[k].fill.style.width = "0%"; ui.barEls[k].val.textContent = "0"; }
+    // 尚未采集自定义 ML 样本时，直接显示内置几何规则的实时识别结果，不再误导性地卡在「识别中…」
+    const ruleMap = {
+      idle: ["等待手势", ""],
+      fist: ["✊ 握拳（内置规则）", "#ffd08a"],
+      open: ["🖐 张开（内置规则）", "#a6d9ff"],
+      pinch: ["🤏 捏合抓取（内置规则）", "#ffe6a8"],
+      point: ["👆 食指指引（内置规则）", "#96f0cd"],
+      spin: ["🔄 旋掌转动（内置规则）", "#c8b6ff"],
+      ok: ["👌 OK 心愿（内置规则）", "#ffb8d2"],
+    };
+    const r = ruleMap[gesture.mode] || ["等待手势", ""];
+    ui.predName.textContent = gesture.handPresent ? r[0] : "等待手势";
+    ui.predName.style.color = r[1];
+    ui.predConf.textContent = gesture.handPresent ? "规则" : "—";
+    for (const k of CLASS_KEYS) {
+      const hit = gesture.handPresent && gesture.mode === k;
+      ui.barEls[k].fill.style.width = hit ? "88%" : "0%";
+      ui.barEls[k].val.textContent = hit ? "88" : "0";
+    }
     return;
   }
   const c = CLASSES.find(x => x.key === pred.label);

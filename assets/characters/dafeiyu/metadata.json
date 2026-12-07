@@ -1,0 +1,24 @@
+{
+  "id": "dafeiyu",
+  "name": "大肥鱼",
+  "enName": "Dafeiyu (Whale Girl)",
+  "species": "DeepSeek 社区二创鲸鱼娘（非 DeepSeek 官方角色）",
+  "authorOrRightsHolder": "社区集体二创（原型参考：B站UP主 上善无形「溟月」，二创接力：ZipZipPipe 及社区画师）",
+  "referenceImageSources": [
+    "DeepSeek 社区开源二创档案（awesome-whale-girl / 蓝色大肥鱼档案馆）",
+    "核心辨识特征：蓝白渐变长发与呆毛、鲸鱼头鳍与大蓝鲸尾巴、蓝白水手/女仆风格服饰、手捧白米饭碗"
+  ],
+  "videoSources": [
+    "社区二创桌宠与动态表情参考（抱饭碗、漂浮、打瞌睡、开心互动）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created as community-inspired derivative",
+  "license": "CC BY-NC-SA 4.0 (署名-非商业性使用-相同方式共享 4.0 国际)",
+  "allowModify": true,
+  "allowRedistribute": true,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "ccAttributionRequired": "必须保留社区创作者署名（上善无形、ZipZipPipe及社区创作者），禁止商业使用，衍生作品须以 CC BY-NC-SA 4.0 相同方式共享",
+  "animationSource": "Procedural Three.js animations (idle, blink, ricebowl, float, sleep, happy, dance, christmas)",
+  "status": "cc_by_nc_sa_4_0_compliant"
+}

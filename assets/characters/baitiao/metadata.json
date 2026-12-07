@@ -1,0 +1,23 @@
+{
+  "id": "baitiao",
+  "name": "呆猫八条",
+  "enName": "Daimao Baitiao",
+  "species": "大眼圆润萌猫（银渐层/白灰汤圆猫）",
+  "authorOrRightsHolder": "淑熊（@呆猫八条 / @呆猫八条宣传部）",
+  "referenceImageSources": [
+    "作者「淑熊」官方公开角色资料与表情包合集",
+    "核心辨识特征：圆滚滚白灰/米白汤圆猫体型、粉嫩小猫耳、标志性大而清澈的呆萌黑眼与细胡须、蓬松翘尾"
+  ],
+  "videoSources": [
+    "呆猫八条官方GIF与桌宠动态参考（眨眼、摇尾巴、坐下、伸懒腰）"
+  ],
+  "modelSource": "Procedural 3D sculptural mesh (Three.js PBR) created based on verified visual traits",
+  "license": "Copyright © 淑熊 — 官方声明自用允许、禁止商用、需注明原创出处；公开分发待审核",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "animationSource": "Procedural Three.js animations (idle, blink, tailwag, sit, stretch, happy, dance, christmas)",
+  "status": "non_commercial_attribution_required"
+}

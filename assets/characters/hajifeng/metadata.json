@@ -1,0 +1,19 @@
+{
+  "id": "hajifeng",
+  "name": "哈基峰 / 哈吉蜂",
+  "enName": "Hajifeng (Tactical Bee-Cat)",
+  "species": "毛绒战术小蜜蜂猫（头戴通讯耳机 / 黄黑蜂纹 / 透明蜂翼 / 军绿医疗小背包）",
+  "authorOrRightsHolder": "用户提供参考图 / 网络二创形象",
+  "referenceImageSources": [
+    "用户上传「哈吉蜂证件照 角色三视图」(user_ref_3view.jpg)",
+    "用户上传战术哈吉蜂形象图 (user_ref_tactical.jpg)"
+  ],
+  "modelSource": "GPU Soft-Body 3D Cushion Sprite with dual-pose switching (front & side flight pose)",
+  "license": "Fan / Personal Demo Only — Pending Rights Review",
+  "allowModify": false,
+  "allowRedistribute": false,
+  "allowCommercial": false,
+  "aiAssisted": true,
+  "isDerivative": true,
+  "status": "pending_copyright_review"
+}
