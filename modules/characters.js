@@ -1078,7 +1078,19 @@ export function initCharacterSystem() {
   initialized = true;
 
   charGroup = new THREE.Group();
+  charGroup.scale.setScalar(0.001); // 开场先隐藏，随圣诞树入场动画尾声从无到有 Q 弹登场！
   scene.add(charGroup);
+  let entrancePopped = false;
+  bus.on("scene:entrance-progress", (p) => {
+    if (!charGroup) return;
+    const t = Math.max(0, Math.min(1, (p - 0.76) / 0.22));
+    const eased = t * t * (3 - 2 * t);
+    charGroup.scale.setScalar(Math.max(0.001, eased));
+    if (p >= 0.88 && !entrancePopped) {
+      entrancePopped = true;
+      for (const inst of instances) triggerSquish(inst, -5.5);
+    }
+  });
 
   ensureNaiwaAtlas();
   buildHandCursor();

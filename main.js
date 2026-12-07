@@ -1172,8 +1172,8 @@ function buildGlassOrnamentsAndGifts() {
     }
     holder.position.set(p.x, p.y, p.z);
     const sc = rand(0.75, 1.18);
-    holder.scale.setScalar(sc);
-    holder.userData = { tx: p.x, ty: p.y, tz: p.z, sx: p.x * 2.2, sy: p.y + rand(-1.5, 2.5), sz: p.z * 2.2, phase: rand(0, 6.28) };
+    holder.scale.setScalar(0.001); // 开场从无到有渐进弹出
+    holder.userData = { tx: p.x, ty: p.y, tz: p.z, sx: p.x * 2.2, sy: p.y + rand(-1.5, 2.5), sz: p.z * 2.2, phase: rand(0, 6.28), scaleMult: sc };
     ornamentGroup.add(holder);
   }
   ornamentGroup.userData = { orbMatA, orbMatB, moonGeo, starGeo, charmMats };
@@ -1207,6 +1207,7 @@ function buildGlassOrnamentsAndGifts() {
     box.add(body, rib1, rib2, bow1, bow2);
     box.position.set(g.x, TREE_BOTTOM - 0.15 + g.h * 0.5, g.z);
     box.rotation.y = g.ry;
+    box.scale.setScalar(0.001); // 开场从无到有依次弹出
     box.userData = { isGift: true, giftIndex: gi, popScale: 0, baseY: TREE_BOTTOM - 0.15 + g.h * 0.5 };
     box.traverse((m) => { if (m.isMesh) { m.userData.isGift = true; m.userData.giftIndex = gi; } });
     giftGroup.add(box);
@@ -1980,7 +1981,7 @@ function animate() {
   growthCur += (growthTarget - growthCur) * (1 - Math.exp(-rawDt * 3.5));
   cinemaExposureMult += (cinemaExposureTarget - cinemaExposureMult) * (1 - Math.exp(-rawDt * 2.2));
   codeSurgeCur += (codeSurgeTarget - codeSurgeCur) * (1 - Math.exp(-rawDt * 2.5));
-  photoRevealCur += ((decorReveal.photos ?? 1) - photoRevealCur) * (1 - Math.exp(-rawDt * 3.0));
+  photoRevealCur += (((decorReveal.photos ?? 1) * smoothstep(0.62, 0.94, assembleCur)) - photoRevealCur) * (1 - Math.exp(-rawDt * 3.8));
   renderer.toneMappingExposure = visualState.glow * cinemaExposureMult;
 
   let fadeTarget = 1;
@@ -2129,9 +2130,10 @@ function animate() {
     controls.target.set(0, 0.2, 0);
   }
 
-  // 开场 360° 星尘漩涡汇聚 + 螺旋丝带从底部缓慢攀升入场动画（~5.2 秒从容优雅！）
+  // 开场 360° 星尘漩涡汇聚 + 螺旋丝带/挂饰/照片/礼盒/角色从无到有渐进诞生（~5.8 秒）
   if (assembleCur < 1) {
-    assembleCur = Math.min(1, assembleCur + rawDt / 5.2);
+    assembleCur = Math.min(1, assembleCur + rawDt / 5.8);
+    bus.emit("scene:entrance-progress", assembleCur);
     if (assembleCur >= 0.94 && !assembleFinishedFired) {
       assembleFinishedFired = true;
       triggerStarBurst(new THREE.Vector3(0, TREE_BOTTOM + TREE_H + 0.5, 0));
@@ -2153,16 +2155,18 @@ function animate() {
 
   // 更新礼盒弹性复原 + 渐显缩放 + 彩带/彩蛋喷发物理
   if (giftGroup) {
-    giftGroup.visible = !!visualState.effects.gifts && decorReveal.gifts > 0.01;
+    const giftMasterRev = decorReveal.gifts * smoothstep(0.68, 0.95, assembleCur);
+    giftGroup.visible = !!visualState.effects.gifts && giftMasterRev > 0.005;
     for (const box of giftGroup.children) {
-      const rev = decorReveal.gifts;
+      const gi = box.userData.giftIndex || 0;
+      const rev = decorReveal.gifts * smoothstep(0.66 + gi * 0.035, 0.84 + gi * 0.035, assembleCur);
       if (box.userData.popScale > 0.001) {
         box.userData.popScale = Math.max(0, box.userData.popScale - rawDt * 2.2);
         const s = (1 + Math.sin(box.userData.popScale * Math.PI * 3) * 0.25 * box.userData.popScale) * rev;
-        box.scale.set(s, rev / Math.sqrt(Math.max(0.1, s / rev)), s);
+        box.scale.set(s, rev / Math.sqrt(Math.max(0.1, s / Math.max(0.01, rev))), s);
         box.position.y = box.userData.baseY + Math.sin(box.userData.popScale * Math.PI) * 0.45;
       } else {
-        const cs = box.scale.x + (rev - box.scale.x) * (1 - Math.exp(-rawDt * 4.5));
+        const cs = box.scale.x + (rev - box.scale.x) * (1 - Math.exp(-rawDt * 5.2));
         box.scale.setScalar(Math.max(0.001, cs));
       }
     }
@@ -2225,7 +2229,7 @@ function animate() {
 
   updateMeteors(rawDt);
 
-  // 玻璃彩球随粒子聚合/散开 + 演示渐显
+  // 玻璃彩球 + 月牙 + 五角星挂饰：开场随树体从下往上逐个从无到有绽放！
   if (ornamentGroup && ornamentGroup.visible) {
     const k = clamp(spreadCur, 0, 1);
     const rev = decorReveal.ornaments;
@@ -2236,8 +2240,10 @@ function animate() {
         lerp(u.ty, u.sy, k) + Math.sin(time * 1.4 + u.phase) * 0.05,
         lerp(u.tz, u.sz, k)
       );
-      const targetS = (1 - 0.35 * k) * (0.85 + 0.15 * fadeCur) * rev * (u.scaleMult || 1);
-      const curS = h.scale.x + (targetS - h.scale.x) * (1 - Math.exp(-rawDt * 4));
+      const hNorm = clamp((u.ty - TREE_FOLIAGE_BOTTOM) / TREE_FOLIAGE_H, 0, 1);
+      const ornEntrance = smoothstep(0.46 + hNorm * 0.30, 0.66 + hNorm * 0.30, assembleCur);
+      const targetS = (1 - 0.35 * k) * (0.85 + 0.15 * fadeCur) * rev * ornEntrance * (u.scaleMult || 1);
+      const curS = h.scale.x + (targetS - h.scale.x) * (1 - Math.exp(-rawDt * 5.2));
       h.scale.setScalar(Math.max(0.001, curS));
     });
   }
