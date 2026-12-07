@@ -356,6 +356,21 @@ class ChristmasAudioEngine {
     }
   }
 
+  /** 点击圣诞树任意高度层，奏响对应音高的星穹八音盒音律（0=底层低音 -> 1=树冠高音） */
+  playTierNote(hNorm = 0.5) {
+    const ac = this.ensureCtx();
+    if (!ac) return;
+    const SCALE = [62, 64, 65, 67, 69, 72, 74, 76, 77, 79, 81, 86];
+    const idx = Math.max(0, Math.min(SCALE.length - 1, Math.floor(hNorm * SCALE.length)));
+    const midi = SCALE[idx];
+    const now = ac.currentTime;
+    const prevEnabled = this.enabled;
+    this.enabled = true;
+    this._playCelestaAt(midiToFreq(midi), now, 0.22, 1.85);
+    this._playCelestaAt(midiToFreq(midi + 12), now + 0.025, 0.075, 1.25);
+    this.enabled = prevEnabled;
+  }
+
   playCelestaFreq(freq, vol = 0.055, dur = 0.65) {
     if (!this.enabled) return;
     const ac = this.ensureCtx();

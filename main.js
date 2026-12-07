@@ -14,13 +14,15 @@ console.log("✅ main.js loaded (3D 粒子数字艺术空间增强版)");
 
 export let scene, camera, renderer, controls;
 export let treeRoot;
-export const TREE_H = 9.6;
-export const TREE_BOTTOM = -4.8;
-export const TREE_R = 4.5;
+export const TREE_H = 10.6;
+export const TREE_BOTTOM = -5.0;
+export const TREE_R = 3.85;
 
 let booted = false;
 let clock;
-let treePoints, treeUniforms;
+let treePoints, treeUniforms, treeReflectionPoints, treeReflectionUniforms;
+let assembleCur = 0; // 开场 360° 星尘漩涡汇聚入场动画进度 (0 -> 1)
+let assembleFinishedFired = false;
 let ringGroup;
 let heartGroup, heartLight, heartGlow, heartPointsMat, heartAura;
 let photoObjects = [];
@@ -157,8 +159,8 @@ function drawCover(ctx, img, x, y, w, h) {
    二、树的形态：18 层自然垂枝松针圣诞树 + 五种艺术形态 + 三种散开形态
    参考 NOEL 2026 多层垂枝松针架构，彻底告别光秃锥形/帽子轮廓
    ============================================================ */
-const TREE_FOLIAGE_BOTTOM = TREE_BOTTOM + 0.68; // 底部留出真实树干高度
-const TREE_FOLIAGE_H = TREE_H - 0.68;
+const TREE_FOLIAGE_BOTTOM = TREE_BOTTOM + 0.85; // 底部留出修长优雅树干，精准复刻 NOEL 2026 黄金高径比 (~2.55)
+const TREE_FOLIAGE_H = TREE_H - 0.85;
 const GOLDEN_ANGLE = 2.399963229728653;
 
 function treeEnvelopeR(t) {
@@ -356,6 +358,8 @@ const VERT = `
   uniform float uCrescent;
   uniform float uStar;
   uniform float uGrowth;
+  uniform float uAssemble;
+  uniform float uReflectAlpha;
   uniform float uTime;
   uniform float uDpr;
   uniform float uFade;
@@ -377,6 +381,31 @@ const VERT = `
     float emerge = (1.0 - growEdge) * 2.8;
     pos.x += sin(aPhase * 3.0 + uTime * 0.6) * emerge;
     pos.z += cos(aPhase * 3.0 + uTime * 0.6) * emerge;
+
+    // 360° 星穹漩涡汇聚入场动画（参考 NOEL 2026 开场粒子诞生特效）
+    float genesisVis = 1.0;
+    float genesisFlash = 0.0;
+    if (uAssemble < 0.999) {
+      float h1 = fract(sin(aPhase * 127.1 + aHeight * 31.7) * 43758.5453);
+      float h2 = fract(sin(aPhase * 269.5 + aHeight * 183.3) * 28461.7123);
+      float h3 = fract(sin(aPhase * 419.2 + aSize * 71.9) * 19384.3917);
+      float delay = clamp(aHeight * 0.28 + h1 * 0.22, 0.0, 0.48);
+      float prog = clamp((uAssemble - delay) / max(0.01, 1.0 - delay), 0.0, 1.0);
+      float ease = 1.0 - pow(1.0 - prog, 3.6);
+      float inv = 1.0 - ease;
+      float az = h1 * 6.283185 + aPhase;
+      float el = (h2 * 2.0 - 1.0) * 1.25;
+      float rad = 14.0 + h3 * 18.0;
+      vec3 startPos = vec3(cos(el) * cos(az), sin(el) * 0.82 + 0.18, cos(el) * sin(az)) * rad;
+      float swirl = inv * inv * 4.0 * (h3 > 0.5 ? 1.0 : -1.0);
+      float cs = cos(swirl), sn = sin(swirl);
+      vec3 rel = mix(startPos, pos, ease);
+      rel.xz = mat2(cs, -sn, sn, cs) * rel.xz;
+      pos = rel;
+      genesisVis = smoothstep(0.0, 0.14, prog);
+      genesisFlash = exp(-pow((prog - 0.88) / 0.12, 2.0)) * 1.25 + inv * 0.48;
+    }
+
     float w = uSpread * 0.52 + uHeart * 0.14 + uCrescent * 0.12 + uStar * 0.10;
     pos.x += sin(uTime * 0.65 + aPhase) * w;
     pos.y += cos(uTime * 0.52 + aPhase) * w;
@@ -401,11 +430,12 @@ const VERT = `
     vec3 finalCol = mix(gradCol, moonTint, uCrescent * 0.78);
     finalCol = mix(finalCol, starTint, uStar * 0.82);
     finalCol = mix(finalCol, heartTint, uHeart * 0.88);
+    finalCol += mix(uColStar, vec3(1.0, 0.98, 0.94), 0.55) * genesisFlash * 0.85;
     vColor = finalCol * (uGlow * 0.92);
     float twinkle = 0.50 + 0.50 * sin(uTime * 2.4 + aPhase * 2.4);
-    vAlpha = twinkle * uFade * visibleMask * growEdge;
+    vAlpha = twinkle * uFade * uReflectAlpha * visibleMask * growEdge * genesisVis;
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-    gl_PointSize = aSize * uDpr * (88.0 / max(-mv.z, 0.1)) * (1.0 - 0.16 * uSpread + 0.14 * uHeart + 0.12 * uCrescent + 0.14 * uStar) * visibleMask * growEdge;
+    gl_PointSize = aSize * uDpr * (88.0 / max(-mv.z, 0.1)) * (1.0 - 0.16 * uSpread + 0.14 * uHeart + 0.12 * uCrescent + 0.14 * uStar + genesisFlash * 0.32) * visibleMask * growEdge;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -487,6 +517,8 @@ function buildTreeParticles() {
     uCrescent: { value: 0 },
     uStar: { value: 0 },
     uGrowth: { value: 1.0 },
+    uAssemble: { value: 0.0 },
+    uReflectAlpha: { value: 1.0 },
     uTime: { value: 0 },
     uDpr: { value: Math.min(window.devicePixelRatio || 1, 2) },
     uFade: { value: 1 },
@@ -508,6 +540,25 @@ function buildTreeParticles() {
   treePoints = new THREE.Points(geo, mat);
   treePoints.frustumCulled = false;
   treeRoot.add(treePoints);
+
+  // 真实黑曜石冰湖镜面倒影：复用同一份 28000 粒子几何体倒置映射在湖面下方，1 次 DrawCall 呈现柔美星光水面倒影！
+  treeReflectionUniforms = {
+    ...treeUniforms,
+    uReflectAlpha: { value: 0.30 },
+  };
+  const reflectMat = new THREE.ShaderMaterial({
+    uniforms: treeReflectionUniforms,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  treeReflectionPoints = new THREE.Points(geo, reflectMat);
+  treeReflectionPoints.frustumCulled = false;
+  treeReflectionPoints.scale.set(1.02, -0.68, 1.02);
+  treeReflectionPoints.position.y = (TREE_BOTTOM - 0.18) * 1.68;
+  treeRoot.add(treeReflectionPoints);
 
   // 高定双股流光丝带 + 暖金串灯珠（香槟金主丝带 + 珍珠白伴生丝带，精致法式复古质感）
   const ribbonPts = [];
@@ -688,6 +739,15 @@ function buildTreeParticles() {
     rm.name = `orbitalRing_${idx}`;
     pineGroup.add(rm);
   });
+
+  // 隐形树体点击音律代理锥体（点击树的任意高度层，奏响对应音高八音盒音符 + 绽放星光！）
+  const hitProxy = new THREE.Mesh(
+    new THREE.ConeGeometry(TREE_R * 1.04, TREE_FOLIAGE_H, 16, 1, false),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitProxy.position.y = TREE_FOLIAGE_BOTTOM + TREE_FOLIAGE_H * 0.5;
+  hitProxy.name = "treeHitProxy";
+  treeRoot.add(hitProxy);
 
   treeRoot.add(pineGroup);
 }
@@ -1491,41 +1551,111 @@ function buildGroundRings() {
   treeRoot.add(ringGroup);
 }
 
-/** 树顶发光心形/星芒（完整保留原项目树顶心形灯） */
+/** 14 芒立体棱晶星核几何体（精准复刻 NOEL 2026 双层反向旋转璀璨星核） */
+function buildCrownStarGeometry() {
+  const pts = [];
+  const dirs = [
+    [1, 0, 0], [-1, 0, 0], [0, 1.38, 0], [0, -1.20, 0], [0, 0, 1], [0, 0, -1],
+    [0.64, 0.64, 0.64], [-0.64, 0.64, 0.64], [0.64, -0.64, 0.64], [-0.64, -0.64, 0.64],
+    [0.64, 0.64, -0.64], [-0.64, 0.64, -0.64], [0.64, -0.64, -0.64], [-0.64, -0.64, -0.64],
+  ];
+  for (const d of dirs) {
+    const len = Math.hypot(d[0], d[1], d[2]);
+    const dir = [d[0] / len, d[1] / len, d[2] / len];
+    const up = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let tx = up[1] * dir[2] - up[2] * dir[1];
+    let ty = up[2] * dir[0] - up[0] * dir[2];
+    let tz = up[0] * dir[1] - up[1] * dir[0];
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    const bx = dir[1] * tz - dir[2] * ty;
+    const by = dir[2] * tx - dir[0] * tz;
+    const bz = dir[0] * ty - dir[1] * tx;
+    const baseR = len > 1.0 ? 0.21 : 0.14;
+    for (let i = 0; i < 4; i++) {
+      const a0 = (i / 4) * Math.PI * 2;
+      const a1 = ((i + 1) / 4) * Math.PI * 2;
+      const p0 = [(tx * Math.cos(a0) + bx * Math.sin(a0)) * baseR, (ty * Math.cos(a0) + by * Math.sin(a0)) * baseR, (tz * Math.cos(a0) + bz * Math.sin(a0)) * baseR];
+      const p1 = [(tx * Math.cos(a1) + bx * Math.sin(a1)) * baseR, (ty * Math.cos(a1) + by * Math.sin(a1)) * baseR, (tz * Math.cos(a1) + bz * Math.sin(a1)) * baseR];
+      pts.push(...p0, ...p1, ...d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 树顶双层棱晶星核 Crown Star（参考 NOEL 2026：内外双星核反向旋转 + 星芒光环 + 环绕微尘） */
 function buildTopHeart() {
   heartGroup = new THREE.Group();
-  const pts = [];
-  for (let i = 0; i < 1400; i++) {
-    const t = Math.random() * Math.PI * 2;
-    const x = 16 * Math.pow(Math.sin(t), 3);
-    const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
-    pts.push(x * 0.028 + rand(-0.02, 0.02), y * 0.028 + rand(-0.02, 0.02), rand(-0.06, 0.06));
-  }
-  const pos = new Float32Array(pts);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  heartPointsMat = new THREE.PointsMaterial({
-    color: visualState.star, size: 0.13, map: radialTexture("rgba(255,255,255,1)", "rgba(255,220,180,0.45)", "rgba(255,180,120,0)"),
-    transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+  const starGeo = buildCrownStarGeometry();
+  const outerMat = new THREE.MeshStandardMaterial({
+    color: visualState.star,
+    emissive: new THREE.Color(visualState.star),
+    emissiveIntensity: 1.35,
+    metalness: 0.92,
+    roughness: 0.14,
   });
-  heartGroup.add(new THREE.Points(geo, heartPointsMat));
-  heartGroup.position.set(0, TREE_BOTTOM + TREE_H + 0.55, 0);
+  const innerMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: new THREE.Color(visualState.highlight),
+    emissiveIntensity: 1.65,
+    metalness: 0.96,
+    roughness: 0.08,
+  });
+  const outerStar = new THREE.Mesh(starGeo, outerMat);
+  outerStar.scale.setScalar(0.76);
+  outerStar.name = "crownStarOuter";
 
-  heartLight = new THREE.PointLight(visualState.star, 3.5, 24, 1.6);
+  const innerStar = new THREE.Mesh(starGeo, innerMat);
+  innerStar.scale.setScalar(0.52);
+  innerStar.rotation.y = Math.PI / 4;
+  innerStar.name = "crownStarInner";
+
+  // 纤细金环环绕星核
+  const crownHaloRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.95, 0.016, 8, 48),
+    new THREE.MeshBasicMaterial({
+      color: visualState.star, transparent: true, opacity: 0.52,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
+  );
+  crownHaloRing.rotation.x = Math.PI * 0.38;
+  crownHaloRing.name = "crownHaloRing";
+
+  // 环绕星核的细腻星光微尘
+  const dustPts = [];
+  for (let i = 0; i < 320; i++) {
+    const u = Math.random(), v = Math.random();
+    const th = u * Math.PI * 2, ph = Math.acos(2 * v - 1);
+    const rr = rand(0.42, 1.05);
+    dustPts.push(Math.sin(ph) * Math.cos(th) * rr, Math.cos(ph) * rr, Math.sin(ph) * Math.sin(th) * rr);
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute("position", new THREE.Float32BufferAttribute(dustPts, 3));
+  heartPointsMat = new THREE.PointsMaterial({
+    color: visualState.star, size: 0.11, map: radialTexture("rgba(255,255,255,1)", "rgba(255,228,180,0.5)", "rgba(255,180,120,0)"),
+    transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  heartGroup.add(outerStar, innerStar, crownHaloRing, new THREE.Points(dustGeo, heartPointsMat));
+  heartGroup.position.set(0, TREE_BOTTOM + TREE_H + 0.56, 0);
+
+  heartLight = new THREE.PointLight(visualState.star, 4.2, 26, 1.5);
   heartGroup.add(heartLight);
 
   heartGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: radialTexture("rgba(255,248,230,0.95)", "rgba(255,220,160,0.4)", "rgba(255,180,120,0)"),
-    color: visualState.star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85,
+    map: radialTexture("rgba(255,252,238,0.96)", "rgba(255,224,164,0.45)", "rgba(255,180,120,0)"),
+    color: visualState.star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.90,
   }));
-  heartGlow.scale.set(3.6, 3.6, 1);
+  heartGlow.scale.set(3.8, 3.8, 1);
   heartGroup.add(heartGlow);
 
   heartAura = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: radialTexture("rgba(255,235,200,0.5)", "rgba(255,200,150,0.18)", "rgba(255,180,120,0)"),
-    color: visualState.highlight, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.5,
+    map: radialTexture("rgba(255,238,206,0.52)", "rgba(255,205,155,0.20)", "rgba(255,180,120,0)"),
+    color: visualState.highlight, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55,
   }));
-  heartAura.scale.set(6.2, 6.2, 1);
+  heartAura.scale.set(6.8, 6.8, 1);
   heartGroup.add(heartAura);
 
   treeRoot.add(heartGroup);
@@ -1920,7 +2050,7 @@ function animate() {
   }
   const pineGroup = treeRoot.getObjectByName("pineStructureGroup");
   if (pineGroup) {
-    const pineVis = shapeMask * smoothstep(0.18, 0.92, growthCur);
+    const pineVis = shapeMask * smoothstep(0.18, 0.92, growthCur) * smoothstep(0.45, 0.96, assembleCur);
     pineGroup.visible = pineVis > 0.02;
     if (pineGroup.visible) {
       const fronds = pineGroup.getObjectByName("pineFronds");
@@ -1995,6 +2125,16 @@ function animate() {
     controls.target.set(0, 0.2, 0);
   }
 
+  // 开场 360° 星尘漩涡汇聚诞生入场动画（~3.8 秒丝滑汇聚锁入圣诞树！）
+  if (assembleCur < 1) {
+    assembleCur = Math.min(1, assembleCur + rawDt / 3.8);
+    if (assembleCur >= 0.94 && !assembleFinishedFired) {
+      assembleFinishedFired = true;
+      triggerStarBurst(new THREE.Vector3(0, TREE_BOTTOM + TREE_H + 0.5, 0));
+      triggerLakeRipple(0, 0);
+    }
+  }
+  treeUniforms.uAssemble.value = assembleCur;
   treeUniforms.uSpread.value = spreadCur;
   treeUniforms.uHeart.value = heartCur;
   treeUniforms.uCrescent.value = crescentCur;
@@ -2002,6 +2142,10 @@ function animate() {
   treeUniforms.uGrowth.value = growthCur;
   treeUniforms.uTime.value = time;
   treeUniforms.uFade.value = fadeCur;
+  if (treeReflectionPoints) {
+    treeReflectionPoints.visible = visualState.effects.iceMirror !== false && fadeCur > 0.05;
+    treeReflectionUniforms.uReflectAlpha.value = 0.28 * (1 - spreadCur * 0.55) * assembleCur;
+  }
 
   // 更新礼盒弹性复原 + 渐显缩放 + 彩带/彩蛋喷发物理
   if (giftGroup) {
@@ -2132,7 +2276,30 @@ function animate() {
   heartGlow.material.opacity = (0.6 + pulse * 0.3) * fadeCur * topReveal;
   heartPointsMat.opacity = 0.95 * fadeCur * topReveal;
   heartGlow.scale.setScalar(3.0 + pulse * 0.5);
-  heartGroup.rotation.z = Math.sin(time * 0.5) * 0.06;
+  // 树顶双层棱晶星核：反向自转 + 脉动呼吸 + 随入场动画亮起
+  if (heartGroup) {
+    const outerStar = heartGroup.getObjectByName("crownStarOuter");
+    const innerStar = heartGroup.getObjectByName("crownStarInner");
+    const haloRing = heartGroup.getObjectByName("crownHaloRing");
+    if (outerStar) {
+      outerStar.rotation.y += rawDt * 0.42;
+      outerStar.material.color.lerp(_tColStar, colLerp);
+      outerStar.material.emissive.lerp(_tColStar, colLerp);
+    }
+    if (innerStar) {
+      innerStar.rotation.y -= rawDt * 0.68;
+      innerStar.rotation.x += rawDt * 0.24;
+      innerStar.material.emissive.lerp(_tColHighlight, colLerp);
+    }
+    if (haloRing) {
+      haloRing.rotation.z += rawDt * 0.55;
+      haloRing.material.color.lerp(_tColStar, colLerp);
+    }
+    const crownReveal = smoothstep(0.62, 0.98, assembleCur) * smoothstep(0.75, 1.0, growthCur);
+    const crownMask = Math.max(0.001, crownReveal * (1 - heartCur) * (1 - crescentCur) * (1 - starShapeCur));
+    heartGroup.scale.setScalar((0.96 + 0.06 * Math.sin(time * 2.2)) * crownMask);
+  }
+  heartGroup.rotation.z = Math.sin(time * 0.5) * 0.05;
 
   updatePhotos(time, fadeCur);
 
@@ -2184,8 +2351,8 @@ export function bootScene(initialThemeId = "gold") {
     pmrem.dispose();
   } catch (_) {}
 
-  camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 420);
-  camera.position.set(0, 1.4, 18.5);
+  camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 420);
+  camera.position.set(0, 1.5, 19.6);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -2239,19 +2406,34 @@ export function bootScene(initialThemeId = "gold") {
     if (treeUniforms) treeUniforms.uDpr.value = Math.min(window.devicePixelRatio || 1, 2);
   });
 
-  // 鼠标点击树下小礼盒 -> 爆炸喷发 3D 彩带与彩蛋！
+  // 鼠标点击交互：① 点树下礼盒 -> 彩带彩蛋爆发；② 点圣诞树任意高度层 -> 奏响对应音律八音盒 + 星光涟漪！
   const giftRay = new THREE.Raycaster();
   const giftNdc = new THREE.Vector2();
+  let downX = 0, downY = 0;
+  renderer.domElement.addEventListener("pointerdown", (e) => { downX = e.clientX; downY = e.clientY; });
   renderer.domElement.addEventListener("click", (e) => {
-    if (!giftGroup || !giftGroup.visible) return;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) return; // 拖拽视角不误触
     const rect = renderer.domElement.getBoundingClientRect();
     giftNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     giftNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     giftRay.setFromCamera(giftNdc, camera);
-    const hits = giftRay.intersectObjects(giftGroup.children, true);
-    if (hits.length) {
-      const gi = hits[0].object.userData.giftIndex;
-      if (gi !== undefined) explodeGiftBox(gi);
+    if (giftGroup && giftGroup.visible) {
+      const hits = giftRay.intersectObjects(giftGroup.children, true);
+      if (hits.length) {
+        const gi = hits[0].object.userData.giftIndex;
+        if (gi !== undefined) { explodeGiftBox(gi); return; }
+      }
+    }
+    const proxy = treeRoot.getObjectByName("treeHitProxy");
+    if (proxy && spreadCur < 0.35 && heartCur < 0.35 && crescentCur < 0.35 && starShapeCur < 0.35) {
+      const th = giftRay.intersectObject(proxy, false);
+      if (th.length) {
+        const pt = th[0].point;
+        const hNorm = clamp((pt.y - TREE_FOLIAGE_BOTTOM) / TREE_FOLIAGE_H, 0, 1);
+        triggerStarBurst(pt);
+        triggerLakeRipple(pt.x * 0.5, pt.z * 0.5);
+        bus.emit("tree:tier-clicked", { hNorm, point: pt });
+      }
     }
   });
 

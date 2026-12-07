@@ -376,6 +376,8 @@ function injectTopbarButtons() {
     `<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>`));
   frag.appendChild(makeBtn("track-studio-btn", "切歌", "切换圣诞音乐曲目（冬夜星穹 / 铃儿响叮当 / 平安夜 / 祝你圣诞快乐）",
     `<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>`));
+  frag.appendChild(makeBtn("snapshot-studio-btn", "留影", "一键定格当前 3D 圣诞树高清留影 PNG",
+    `<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>`));
   frag.appendChild(makeBtn("share-studio-btn", "分享", "分享链接 · 保存贺卡 · JSON 存档",
     `<path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7M12 3v12M8 7l4-4 4 4"/>`));
   frag.appendChild(sep());
@@ -543,6 +545,47 @@ function buildPublicShareUrl() {
   return url.toString();
 }
 
+function takeCleanSnapshot() {
+  const glCanvas = renderer?.domElement || document.getElementById("scene-canvas");
+  if (!glCanvas) return;
+
+  // 胶片快门闪光反馈 + 清脆星光铃音
+  const flash = document.createElement("div");
+  flash.style.cssText = "position:fixed;inset:0;z-index:9998;background:#fff;opacity:0.52;pointer-events:none;transition:opacity 0.32s ease;";
+  document.body.appendChild(flash);
+  requestAnimationFrame(() => { flash.style.opacity = "0"; });
+  setTimeout(() => flash.remove(), 360);
+  audioEngine.playTierNote(0.88);
+
+  renderSnapshotFrame();
+  const w = glCanvas.width || window.innerWidth;
+  const h = glCanvas.height || window.innerHeight;
+  const out = document.createElement("canvas");
+  out.width = w; out.height = h;
+  const ctx = out.getContext("2d");
+  ctx.drawImage(glCanvas, 0, 0, w, h);
+
+  // 右下角极简美术馆留影角标
+  const vs = getVisualState();
+  ctx.save();
+  ctx.textAlign = "right";
+  ctx.fillStyle = "rgba(255, 248, 232, 0.78)";
+  ctx.font = `400 ${Math.max(14, Math.round(w * 0.013))}px "Cormorant Garamond","Georgia","Noto Serif SC",serif`;
+  const tag = isPersonalPage() && greetingState.to
+    ? `NOEL 2026 · For ${greetingState.to}`
+    : "NOEL 2026 · A Christmas Wish";
+  ctx.shadowColor = "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 10;
+  ctx.fillText(tag, w - Math.round(w * 0.025), h - Math.round(h * 0.032));
+  ctx.restore();
+
+  const a = document.createElement("a");
+  a.download = `christmas-tree-snapshot-${vs.themeId}-${Date.now().toString().slice(-5)}.png`;
+  a.href = out.toDataURL("image/png");
+  a.click();
+  bus.emit("ui:toast", { msg: "📸 留影已定格并保存为高清 PNG ✦", dur: 2400 });
+}
+
 function saveGreetingCardPNG() {
   const glCanvas = renderer?.domElement || document.getElementById("scene-canvas");
   if (!glCanvas) return;
@@ -666,6 +709,11 @@ function bindEvents() {
   bus.on("camera:started", () => {
     const cta = document.getElementById("cam-cta-btn");
     if (cta) cta.classList.add("is-hidden");
+  });
+
+  document.getElementById("snapshot-studio-btn")?.addEventListener("click", takeCleanSnapshot);
+  bus.on("tree:tier-clicked", ({ hNorm }) => {
+    audioEngine.playTierNote(hNorm);
   });
 
   document.getElementById("theme-studio-btn")?.addEventListener("click", () => toggleDrawer("theme-drawer"));
